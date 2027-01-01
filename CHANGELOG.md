@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Assistant responses preserve original text/search/reasoning block order while
+  streaming and after reopening a session. Opening and intermediate prose stays
+  before/between tool rows instead of joining the final answer below all tools;
+  compatible older sessions recover order from their existing replay metadata.
+
 - Plugin and expert-private MCP configuration now rejects protected environment
   overrides, all `Object.prototype` own-property names plus `prototype` as
   record/reference keys (case-insensitive), invalid or inherited settings

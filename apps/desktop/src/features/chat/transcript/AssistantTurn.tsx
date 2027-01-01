@@ -41,6 +41,8 @@ import {
   type AssistantTurnPart,
   type TranscriptEntry,
 } from "../../../lib/assistant-turns";
+import { assistantActivityKey } from "../../../lib/assistant-display-parts";
+import { selectedTextWithin, type AssistantSelection } from "../../../lib/sideask-source-selection";
 import {
   collectDelegationStatuses,
   collectDelegationTimings,
@@ -113,37 +115,6 @@ function FoldedProcessStep({ visible, message, children }: {
   </div>;
 }
 
-type AssistantSelection = { selectedText: string; selectedTextOccurrence?: number };
-
-function selectedTextWithin(root: HTMLElement | null): AssistantSelection | undefined {
-  if (!root || typeof window === "undefined") return undefined;
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return undefined;
-  // Reading the anchor/focus nodes is more reliable than only checking the
-  // range ancestor: Chromium can promote a short selection to a higher
-  // ancestor while focus moves to the action button.
-  if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
-    return undefined;
-  }
-  const raw = selection.toString();
-  const selectedText = raw.trim().slice(0, 1000);
-  if (!selectedText) return undefined;
-  const range = selection.getRangeAt(0);
-  const bubble = root.querySelector<HTMLElement>(".message-bubble") ?? root;
-  if (!bubble.contains(range.commonAncestorContainer)) return { selectedText };
-  // Range and textContent both concatenate text nodes, including inline Markdown.
-  const prefix = document.createRange();
-  prefix.selectNodeContents(bubble);
-  prefix.setEnd(range.startContainer, range.startOffset);
-  const start = prefix.toString().length + raw.length - raw.trimStart().length;
-  const content = bubble.textContent ?? "";
-  if (!content.startsWith(selectedText, start)) return { selectedText };
-  let selectedTextOccurrence = 0;
-  for (let pos = content.indexOf(selectedText); pos >= 0 && pos < start; pos = content.indexOf(selectedText, pos + 1)) {
-    selectedTextOccurrence += 1;
-  }
-  return { selectedText, selectedTextOccurrence };
-}
 
 let lastAssistantSelection: { root: HTMLElement; text: AssistantSelection } | null = null;
 
@@ -178,7 +149,7 @@ function assistantTurnPropsEqual(
     const nextPart = next.entry.parts[index];
     if (part.kind !== nextPart.kind) return false;
     if (part.kind === "message" && nextPart.kind === "message") {
-      return part.message === nextPart.message;
+      return part.message === nextPart.message && part.key === nextPart.key;
     }
     if (part.kind === "activity" && nextPart.kind === "activity") {
       return (
@@ -429,7 +400,9 @@ export const AssistantTurn = memo(function AssistantTurn({
   const modelId = metaMessage?.modelId ?? latestUsageMessage?.modelId;
   const hasError = messages.some((message) => Boolean(message.error) || message.status === "error" || message.status === "aborted");
   const complete =
-    !isActive && !hasError && Boolean(content) && Boolean(actionMessage);
+    !isActive && !hasError && Boolean(content) && Boolean(actionMessage) &&
+    !messages.some(message => message.status === "streaming") &&
+    !entry.parts.some(part => part.kind === "activity" && part.items.some(item => item.kind === "hostedSearch" && item.round.status === "searching"));
   const settledReply = complete && !messages.some((message) => message.status === "streaming");
   const metaActions = !assistant && !isActive && actionMessage ? (
     <div className="message-meta-actions">
@@ -666,7 +639,7 @@ export const AssistantTurn = memo(function AssistantTurn({
       !hasRenderableActivity(part.items)
       ? null
       : part.kind === "activity" ? (
-      <Fragment key={`activity-${part.items[0].message.id}`}>
+      <Fragment key={`activity-${assistantActivityKey(part.items[0])}`}>
         <ActivityGroup
           embedded
           items={part.items}
@@ -683,8 +656,9 @@ export const AssistantTurn = memo(function AssistantTurn({
       <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
     ) : (
       <StreamingAssistantMessage
-        key={part.message.id}
+        key={part.key ?? part.message.id}
         message={part.message}
+        sourceStart={part.sourceStart}
         isActive={isActive}
       />
     );
@@ -742,9 +716,10 @@ export const AssistantTurn = memo(function AssistantTurn({
                     <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
                   ) : (() => {
                     const hoverTitle = formatChatTimestamp(part.message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full;
-                    const reactionDisabled = isActive || part.message.status === "streaming";
+                    const reactionDisabled = isActive || part.message.status === "streaming" || Boolean(part.sourceMessage &&
+                      displayParts.findLast(candidate => candidate.kind === "message" && candidate.sourceMessage === part.sourceMessage) !== part);
                     return (
-                      <Fragment key={part.message.id}>
+                      <Fragment key={part.key ?? part.message.id}>
                         <AssistantTimeMarker messageId={part.message.id} />
                         <AssistantReactionWrap messageId={part.message.id} disabled={reactionDisabled}>
                           <div
@@ -755,14 +730,14 @@ export const AssistantTurn = memo(function AssistantTurn({
                             data-assistant-quote-id={part.message.id}
                             data-assistant-execution={entry.requestId ?? entry.id}
                           >
-                            <StreamingAssistantMessage message={part.message} isActive={isActive} />
+                            <StreamingAssistantMessage message={part.message} sourceStart={part.sourceStart} isActive={isActive} />
                           </div>
                         </AssistantReactionWrap>
                         {!reactionDisabled ? (
                           <>
                             <AssistantReminderBubbleActions
                               messageId={part.message.id}
-                              content={part.message.content}
+                              content={(part.sourceMessage ?? part.message).content}
                             />
                           </>
                         ) : null}
@@ -789,10 +764,10 @@ export const AssistantTurn = memo(function AssistantTurn({
               hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}>
               {(open) => <>{process.map((part, index) => {
                 const key = part.kind === "message"
-                  ? part.message.id
+                  ? part.key ?? part.message.id
                   : part.kind === "compaction"
                     ? part.mark.id
-                    : `activity-${part.items[0].message.id}-${index}`;
+                    : `activity-${assistantActivityKey(part.items[0])}-${index}`;
                 const userMessage = part.kind === "message" && part.message.role === "user";
                 // Keep every already-rendered live process part mounted while
                 // the turn is active. Restricting this to `activePart` made a
@@ -814,7 +789,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // progress anchor tracks the work instead of disappearing.
                 const showStep = part.kind === "compaction"
                   ? isActive || open
-                  : open || isFailedAssistantPart(part) ||
+                  : (part.kind === "message" && Boolean(part.sourceMessage)) || open || isFailedAssistantPart(part) ||
                     ((isActive || preserveUnfinishedProcess) &&
                       (part.kind === "activity" || hasVisibleMessage));
                 return userMessage

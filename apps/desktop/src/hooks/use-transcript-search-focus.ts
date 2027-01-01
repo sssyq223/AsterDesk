@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { TranscriptSearchTarget } from "../lib/transcript-reading";
-import { locateTranscriptSearch } from "../lib/transcript-search-highlight";
+import { locateTranscriptSearch, selectTranscriptSearchPart } from "../lib/transcript-search-highlight";
 
 const READING_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 const GESTURES = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"];
@@ -62,10 +62,11 @@ export function installTranscriptSearchFocus({
   onNavigate: (fresh: boolean) => void;
   onPosition?: (scrollTop: number) => void;
 }) {
-  const message = content.querySelector<HTMLElement>(
+  const selected = selectTranscriptSearchPart(Array.from(content.querySelectorAll<HTMLElement>(
     `[data-message-id="${CSS.escape(target.messageId)}"]`,
-  );
-  if (!message) return;
+  )), source, target.query);
+  if (!selected) return;
+  const { message, source: displaySource } = selected;
   const row = message.closest<HTMLElement>(".message-row") ?? message;
   row.classList.add("transcript-search-target");
   const fresh = position.current.requestId !== target.requestId;
@@ -73,7 +74,7 @@ export function installTranscriptSearchFocus({
     position.current = { requestId: target.requestId, alignUntil: performance.now() + 1500 };
   onNavigate(fresh);
 
-  let match = locateTranscriptSearch(message, target.query, source);
+  let match = locateTranscriptSearch(message, target.query, displaySource);
   let highlight: Highlight | undefined;
   const paint = () => {
     match.sourceElement?.classList.add("transcript-search-source-match");
@@ -116,7 +117,7 @@ export function installTranscriptSearchFocus({
   );
   const mutation = new MutationObserver(() => {
     unpaint();
-    match = locateTranscriptSearch(message, target.query, source);
+    match = locateTranscriptSearch(message, target.query, displaySource);
     paint();
     align();
   });

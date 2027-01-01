@@ -45,6 +45,7 @@ export function streamingMessageIdentity(message: UiMessage): UiMessage {
       : {}),
     ...(message.agentName ? { agentName: message.agentName } : {}),
     ...(message.hostedSearch ? { hostedSearch: message.hostedSearch } : {}),
+    ...(message.assistantParts !== undefined ? { assistantParts: message.assistantParts } : {}),
   };
 }
 
@@ -173,11 +174,15 @@ export function applyMessageUpdate(
       ? { parentToolCallId: event.message.parentToolCallId }
       : {}),
     ...(event.message.agentName ? { agentName: event.message.agentName } : {}),
+    // Each update carries the latest small range table, never cumulative text.
+    ...(event.message.assistantParts !== undefined
+      ? { assistantParts: event.message.assistantParts }
+      : event.resetText || event.resetThinking ? { assistantParts: undefined } : {}),
     ...(event.message.hostedSearch
       ? { hostedSearch: event.message.hostedSearch }
-      : seed.hostedSearch
-        ? { hostedSearch: seed.hostedSearch }
-        : {}),
+      : event.message.assistantParts !== undefined || event.resetText || event.resetThinking
+        ? { hostedSearch: undefined }
+        : seed.hostedSearch ? { hostedSearch: seed.hostedSearch } : {}),
   };
 }
 
@@ -198,6 +203,8 @@ export function deltaStreamPayloadFits(
     (event.deltaText?.length ?? 0) +
     (event.deltaThinking?.length ?? 0) +
     (event.message?.id?.length ?? 0) +
+    (event.message?.assistantParts?.reduce((size, part) => size + 160 +
+      (part.type === "hostedSearch" ? part.roundId.length : 0), 0) ?? 0) +
     768;
   return chars * 3 < maxBytes;
 }

@@ -11728,9 +11728,9 @@ describe("DesktopAgentRuntime hosted web search rounds (ADR 0297)", () => {
 
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
     const searchUpdates = events.filter(
-      (event: any) => event.type === "message_update" && event.message?.hostedSearch,
+      (event: AgentEventEnvelope["event"]) => (event.type === "message_start" || event.type === "message_update") && event.message.hostedSearch,
     );
-    // Round 1 streamed the moment it started; round 2 the moment it appeared.
+    // Start includes round 1 atomically; round 2 arrives in the next update.
     expect(searchUpdates[0]?.message?.hostedSearch?.rounds).toEqual([
       { id: "ws_1", status: "searching", query: "first query", sources: [] },
     ]);

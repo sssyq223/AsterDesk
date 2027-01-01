@@ -11,6 +11,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
+mod assistant_parts;
+pub use assistant_parts::AssistantMessagePart;
 pub mod compaction_progress;
 mod history;
 mod provider_replay;
@@ -26,6 +28,10 @@ pub(crate) mod titles;
 #[cfg(test)]
 #[path = "sessions/side_ask_fork_tests.rs"]
 mod side_ask_fork_tests;
+
+#[cfg(test)]
+#[path = "sessions/assistant_parts_tests.rs"]
+mod assistant_parts_tests;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -229,6 +235,10 @@ pub struct UiMessage {
     /// as an additive `hostedSearch` transcript block; no SQL migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosted_search: Option<Value>,
+    /// Display-only ordering with UTF-16 offsets into content and thinking.
+    /// Persisted separately from the runtime-owned provider replay payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant_parts: Option<Vec<AssistantMessagePart>>,
     /// Opaque provider replay metadata for this assistant turn, preserved
     /// verbatim as an additive `providerReplay` transcript block; no SQL
     /// migration. The runtime owns provider identity and block validation.
@@ -420,6 +430,11 @@ pub(crate) fn ui_to_record(message: &UiMessage) -> (MessageRecord, Option<String
     {
         blocks.push(block);
     }
+    if let Some(block) =
+        assistant_parts::canonical_block(&message.role, message.assistant_parts.as_deref())
+    {
+        blocks.push(block);
+    }
     let text = if message.role == "tool" {
         let mut block = serde_json::Map::new();
         block.insert("type".into(), json!("tool_call"));
@@ -545,6 +560,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             fields
         });
     let provider_replay = provider_replay::metadata_from_blocks(&blocks);
+    let assistant_parts = assistant_parts::metadata_from_blocks(&record.role, &blocks);
     let is_error = record.is_error.then_some(true);
     let attachments = blocks
         .iter()
@@ -619,6 +635,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             agent_name,
             hosted_search: hosted_search.clone(),
             provider_replay,
+            assistant_parts,
         }
     } else {
         let content = blocks
@@ -662,6 +679,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             agent_name,
             hosted_search,
             provider_replay,
+            assistant_parts,
         }
     }
 }
@@ -992,7 +1010,7 @@ fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) -> bo
     let mut truncated = false;
     let mut text_budget = limit.max(1);
     let mut thinking_budget = limit.max(1);
-    for block in blocks {
+    for block in blocks.iter_mut() {
         let Some(object) = block.as_object_mut() else {
             continue;
         };
@@ -1026,10 +1044,15 @@ fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) -> bo
             _ => {}
         }
     }
+    if truncated {
+        // Ranges refer to the full strings, not clipped display previews.
+        blocks.retain(|block| !assistant_parts::is_block(block));
+    }
     truncated
 }
 
 fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessage {
+    assistant_parts::recover_for_display(&mut record);
     // Bounded display projections omit provider replay: it is runtime-only
     // opaque data that can carry raw provider signatures.
     if let Some(blocks) = record.blocks.as_array_mut() {
@@ -1052,6 +1075,9 @@ fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessag
         let (preview, changed) = preview_value(error, limit);
         message.error = Some(preview);
         message.display_truncated |= changed;
+    }
+    if message.display_truncated {
+        message.assistant_parts = None;
     }
     message
 }
@@ -1125,6 +1151,9 @@ fn record_to_ui_with_options(mut record: MessageRecord, options: &SessionReadOpt
         && matches!(record.role.as_str(), "user" | "assistant");
     if focused {
         let mut record = record;
+        // Recovery must see the original strings, before the focused text is
+        // temporarily removed for the bounded projection and restored below.
+        assistant_parts::recover_for_display(&mut record);
         let content = record_index_text(&record);
         if let Some(blocks) = record.blocks.as_array_mut() {
             for block in blocks {
@@ -2347,10 +2376,16 @@ fn fit_strict_message(mut message: UiMessage, budget: usize) -> (UiMessage, usiz
         truncate_display_text(std::mem::take(&mut message.content), (budget / 2).max(1));
     message.content = content;
     message.display_truncated |= changed;
+    if changed {
+        message.assistant_parts = None;
+    }
     if let Some(thinking) = message.thinking.take() {
         let (thinking, changed) = truncate_display_text(thinking, (budget / 8).max(1));
         message.thinking = Some(thinking);
         message.display_truncated |= changed;
+        if changed {
+            message.assistant_parts = None;
+        }
     }
     for value in [&mut message.tool_args, &mut message.tool_result] {
         if let Some(current) = value.take() {
@@ -2367,6 +2402,7 @@ fn fit_strict_message(mut message: UiMessage, budget: usize) -> (UiMessage, usiz
         message.attachments = None;
         message.hosted_search = None;
         message.provider_replay = None;
+        message.assistant_parts = None;
         message.error = None;
         message.thinking = None;
         message.tool_args = None;
@@ -5107,6 +5143,7 @@ mod tests {
             agent_name: None,
             hosted_search: None,
             provider_replay: None,
+            assistant_parts: None,
             session_message: None,
         }
     }
@@ -5680,6 +5717,7 @@ mod tests {
             agent_name: None,
             hosted_search: None,
             provider_replay: None,
+            assistant_parts: None,
             session_message: None,
         };
         append_message(&db, &session.id, &tool, None).unwrap();
@@ -6208,6 +6246,7 @@ mod tests {
             agent_name: None,
             hosted_search: None,
             provider_replay: None,
+            assistant_parts: None,
             session_message: None,
         };
         append_message(&db, &session.id, &assistant, None).unwrap();
@@ -6308,6 +6347,7 @@ mod tests {
                 ]
             })),
             provider_replay: None,
+            assistant_parts: None,
             session_message: None,
         };
         append_message(&db, &session.id, &assistant, None).unwrap();

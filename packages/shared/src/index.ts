@@ -91,3 +91,4 @@ export * from "./launcher-triggers.js";
 
 export * from "./fast-mode.js";
 export * from "./browser-element-attachment.js";
+export * from "./assistant-parts.js";

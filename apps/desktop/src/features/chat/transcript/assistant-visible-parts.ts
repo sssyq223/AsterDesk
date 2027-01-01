@@ -1,5 +1,6 @@
 import { voiceMessageFromTool, type VoiceMessageResult, type UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
+import type { AssistantDisplayMessage } from "../../../lib/assistant-display-parts";
 import { assistantWorkLink, type AssistantWorkLink } from "../../../lib/assistant-work-links";
 import { isDecisionMessage } from "../../../lib/decision-record";
 
@@ -64,7 +65,7 @@ export function assistantToolFailure(message: UiMessage): string {
 
 type AssistantVisiblePart =
   | { kind: "voice"; message: UiMessage; voice: VoiceMessageResult }
-  | { kind: "message"; message: UiMessage }
+  | AssistantDisplayMessage
   | { kind: "error"; id: string; text: string }
   | { kind: "decision"; message: UiMessage }
   | { kind: "work-link"; link: AssistantWorkLink; messageId: string };
@@ -87,9 +88,9 @@ export function assistantVisibleParts(
     if (part.kind === "message" && part.message.role === "user" && part.message.steering && !part.message.sessionMessage) {
       // Real user guidance belongs to this turn, not to hidden collaboration activity.
       // Preserve attachment-only input as well as text; MessageRow owns its presentation.
-      candidates.push({ kind: "message", message: part.message });
+      candidates.push(part);
     } else if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
-      candidates.push({ kind: "message", message: part.message });
+      candidates.push(part);
     } else if (part.kind === "activity") {
       for (const item of part.items) {
         const message = item.message;

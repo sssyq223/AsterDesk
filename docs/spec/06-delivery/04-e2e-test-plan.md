@@ -2318,6 +2318,30 @@ isolated Electron test covers this path.
   `history-read-contract.test.mjs`, and `transcript-reading.test.mjs`.
   Native-app E2E remains a separate validation step; these tests use no real data.
 
+### E2E-TRANSCRIPT-ordered-assistant-blocks
+
+- Use a synthetic provider stream with opening text, search, thinking, middle
+  text, another search and final text. Observe live updates and completion.
+- Verify every search-bearing frame already includes its preceding text. The
+  visible order is opening response, first search, middle response, second search,
+  final answer, with separate prose blocks rather than concatenated paragraphs.
+- Collapse the completed process, toggle thinking visibility, switch away/back,
+  and reopen the persisted session. Prose retains its original position and is
+  not hidden behind a tools-first disclosure. Source search/copy/quote still
+  address the original message, with no duplicated message-level actions.
+- Repeat with an aborted partial, paired Anthropic call/result blocks, an empty
+  streaming slot, Unicode text, an exact legacy replay and invalid/missing ranges.
+  Edits/truncation discard stale metadata; legacy fallback never drops prose.
+- Automated evidence: shared `assistant-parts.test.ts`, Runtime
+  `assistant-display-runtime.test.ts` and `assistant-display.test.ts`, ordered
+  renderer component coverage and Host canonical/display reopen tests. The
+  isolated Chromium probe `scripts/e2e/ordered-assistant-blocks.tsx` runs with
+  `pnpm test:e2e:transcript`: JSON delta transport, four live snapshots, completed
+  disclosure clicks and JSON remount. Quote-occurrence and compaction-anchor
+  regressions cover later slices. These fixtures never attach a user's profile;
+  persisted Host reopen and Chromium remount are separate checks, not a claim
+  that native Desktop acceptance or a PR integration candidate has run.
+
 ### E2E-PLUGIN-appearance-extension-lifecycle
 
 - **Preconditions:** A fixture plugin declares `ui.theme`, `ui.settings`, one

@@ -254,6 +254,7 @@ fn parse_message(
         agent_name: None,
         hosted_search: None,
         provider_replay: None,
+        assistant_parts: None,
         session_message: None,
     })
 }

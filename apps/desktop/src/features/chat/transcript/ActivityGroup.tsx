@@ -32,6 +32,7 @@ import {
   messageThinking as thinkingText,
   subagentRunsEqual,
 } from "../../../lib/assistant-turns";
+import { assistantActivityKey } from "../../../lib/assistant-display-parts";
 import { isTransientThinkingVisible } from "../../../lib/turn-process";
 import {
   delegationRoster,
@@ -395,7 +396,7 @@ export function activityItemsEqual(
   previous: ActivityItem,
   next: ActivityItem,
 ): boolean {
-  if (previous.kind !== next.kind || previous.message !== next.message) {
+  if (previous.kind !== next.kind || previous.message !== next.message || previous.key !== next.key) {
     return false;
   }
   if (previous.kind === "tool" && next.kind === "tool") {
@@ -719,7 +720,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       return (
         <>
           {thoughts.map((item) => (
-            <ThinkingRow key={item.message.id} message={item.message}
+            <ThinkingRow key={assistantActivityKey(item)} message={item.message}
               streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
               // Same live contract as a thought row inside a tool group: print
               // while it streams, fold back into the completed label afterwards.
@@ -773,7 +774,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     return renderedItems.map((item) => {
       if (item.kind === "thinking") {
         if (!showThinking) return null;
-        return <ThinkingRow key={item.message.id} message={item.message}
+        return <ThinkingRow key={assistantActivityKey(item)} message={item.message}
           streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
           autoOpen={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
           onUserInteraction={claimDisclosure} />;

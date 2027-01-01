@@ -37,6 +37,20 @@ export type TranscriptSearchMatch = {
   sourceElement?: HTMLElement;
 };
 
+/** Ordered display slices share one durable ID; focus the slice owning the hit. */
+export function selectTranscriptSearchPart(messages: readonly HTMLElement[], source: string, query: string) {
+  const first = searchMatchRanges(source, query)[0];
+  const message = (first && messages.find(element => {
+    const start = Number(element.dataset.messagePartStart);
+    const end = Number(element.dataset.messagePartEnd);
+    return start <= first[0] && end > first[0];
+  })) || messages[0];
+  if (!message) return undefined;
+  const start = Number(message.dataset.messagePartStart);
+  const end = Number(message.dataset.messagePartEnd);
+  return { message, source: Number.isFinite(start) && Number.isFinite(end) ? source.slice(start, end) : source };
+}
+
 /** The parser maps hidden Markdown syntax and destinations to their visible owner. */
 export function locateTranscriptSearch(
   root: HTMLElement,

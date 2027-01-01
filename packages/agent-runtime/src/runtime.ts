@@ -223,6 +223,7 @@ import {
   type ReasoningReplayIdentity,
 } from "./reasoning-replay.js";
 import { canRestoreLegacyHostedSearch, captureAssistantProviderReplay, restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
+import { assistantDisplayChanged, projectAssistantDisplay } from "./assistant-display.js";
 import { genericModelConfig, visionFromModelConfig } from "./model-capabilities.js";
 import type { ProjectInstructions } from "./project-instructions.js";
 import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
@@ -7687,32 +7688,6 @@ export class DesktopAgentRuntime {
     }
   }
 
-  /**
-   * Fold pi-ai hostedSearch content blocks and message citations into the
-   * current assistant bubble as `UiMessage.hostedSearch`, emitting a
-   * full-frame message_update when the normalized state actually changed.
-   * Search state transitions are low frequency, so a full frame costs less
-   * than teaching every delta path about the field.
-   */
-  private applyHostedSearch(message: unknown): void {
-    if (!this.currentAssistant) return;
-    const record = message as {
-      content?: unknown;
-      hostedSearchCitations?: unknown;
-    };
-    const next = hostedSearchFromMessage({
-      content: record?.content,
-      citations: record?.hostedSearchCitations,
-    });
-    if (!next) return;
-    const previous = this.currentAssistant.hostedSearch;
-    if (previous && JSON.stringify(previous) === JSON.stringify(next)) return;
-    this.currentAssistant = {
-      ...this.currentAssistant,
-      hostedSearch: next,
-    };
-    this.emit({ type: "message_update", message: this.currentAssistant });
-  }
 
   private async handleAgentEvent(event: AgentEvent) {
     const gate = this.expertGate;
@@ -7794,6 +7769,7 @@ export class DesktopAgentRuntime {
             modelId: this.provider.modelId,
             providerId: this.provider.id,
           };
+          this.currentAssistant = projectAssistantDisplay(event.message, this.currentAssistant);
           this.writeProgress = this.runCancelled ? undefined : new WriteProgress(this.currentAssistant.id);
           if (retryingAssistant) {
             // Keep one visible assistant bubble across the bounded retry. The
@@ -7804,7 +7780,6 @@ export class DesktopAgentRuntime {
           } else {
             this.emit({ type: "message_start", message: this.currentAssistant });
           }
-          this.applyHostedSearch(event.message);
         }
         // User messages are echoed and persisted by the desktop main process
         // (agentPrompt handler); re-emitting them here would duplicate the
@@ -7813,7 +7788,8 @@ export class DesktopAgentRuntime {
       }
       case "message_update": {
         if (this.currentAssistant && event.message.role === "assistant") {
-          this.applyHostedSearch(event.message);
+          const previousAssistant = this.currentAssistant;
+          const display = projectAssistantDisplay(event.message, previousAssistant);
           if (event.assistantMessageEvent && this.writeProgress) {
             const progress = this.writeProgress.update(event.assistantMessageEvent);
             if (progress) this.emit(progress);
@@ -7833,6 +7809,7 @@ export class DesktopAgentRuntime {
             : { delta: "", reset: false };
           this.currentAssistant = {
             ...this.currentAssistant,
+            ...display,
             content: nextText,
             ...(nextThinking
               ? { thinking: nextThinking }
@@ -7845,6 +7822,7 @@ export class DesktopAgentRuntime {
             textDelta.delta ||
             thinkingDelta.delta ||
             textDelta.reset ||
+            assistantDisplayChanged(previousAssistant, display) ||
             thinkingDelta.reset
           ) {
             this.emit({
@@ -8235,6 +8213,7 @@ export class DesktopAgentRuntime {
               ? { error: classifiedError, isError: true }
               : {}),
             ...(hostedSearch ? { hostedSearch } : {}),
+            assistantParts: projectAssistantDisplay(event.message, this.currentAssistant).assistantParts,
             providerReplay: captureAssistantProviderReplay(event.message, { content: nextText, thinking: nextThinking }),
           };
           if (gate && this.turnId && this.currentAssistant.status === "complete" && !exemptSilence &&

@@ -65,6 +65,12 @@ export type ToolTokenUsage = {
   estimated: true;
 };
 
+/** Display order only; ranges are UTF-16 offsets into content/thinking. */
+export type AssistantMessagePart =
+  | { type: "text"; start: number; end: number }
+  | { type: "thinking"; start: number; end: number }
+  | { type: "hostedSearch"; roundId: string };
+
 export type UiMessage = {
   id: string;
   role: UiMessageRole;
@@ -79,6 +85,8 @@ export type UiMessage = {
   steering?: boolean;
   /** Model reasoning kept separate from the answer text. */
   thinking?: string;
+  /** Ordered display ranges, kept separate from provider-native replay. */
+  assistantParts?: AssistantMessagePart[];
   createdAt: string;
   status?: "streaming" | "complete" | "error" | "aborted";
   /** Provider/model that produced this assistant turn, when known. */

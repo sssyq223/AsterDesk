@@ -6,9 +6,11 @@ import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming
 export const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
   message,
   isActive,
+  sourceStart,
 }: {
   message: UiMessage;
   isActive: boolean;
+  sourceStart?: number;
 }) {
   const animate = useContext(StreamingRevealContext) === message.id;
   const displayed = useStreamingText(
@@ -26,6 +28,8 @@ export const StreamingAssistantMessage = memo(function StreamingAssistantMessage
           animate && isActive && message.status === "streaming" ? " streaming" : ""
         }`}
         data-message-id={message.id}
+        data-message-part-start={sourceStart}
+        data-message-part-end={sourceStart === undefined ? undefined : sourceStart + message.content.length}
       >
           {displayed ? (
             <div className={`prose-chat${revealing ? " prose-chat-streaming" : ""}`}>

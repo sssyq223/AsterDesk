@@ -139,9 +139,24 @@ export function hostedSearchFromBlocks(input: {
   content: unknown;
   citations?: unknown;
 }): import("./types/messages.js").HostedSearch | undefined {
+  return normalizeHostedSearch(input);
+}
+
+/** First source block for each normalized round, using the same pairing rules. */
+export function hostedSearchRoundPositions(content: unknown): { id: string; index: number }[] {
+  const positions: { id: string; index: number }[] = [];
+  normalizeHostedSearch({ content }, (id, index) => positions.push({ id, index }));
+  return positions;
+}
+
+function normalizeHostedSearch(
+  input: { content: unknown; citations?: unknown },
+  onRound?: (id: string, index: number) => void,
+): import("./types/messages.js").HostedSearch | undefined {
   const blocks = Array.isArray(input.content) ? input.content : [];
   const rounds: import("./types/messages.js").HostedSearchRound[] = [];
   const byId = new Map<string, import("./types/messages.js").HostedSearchRound>();
+  let blockIndex = -1;
 
   const roundFor = (
     id: unknown,
@@ -158,11 +173,13 @@ export function hostedSearchFromBlocks(input: {
       sources: [],
     };
     byId.set(key, round);
+    onRound?.(key, blockIndex);
     rounds.push(round);
     return round;
   };
 
   for (let index = 0; index < blocks.length; index++) {
+    blockIndex = index;
     const part = blocks[index];
     if (!part || typeof part !== "object") continue;
     const block = part as {

@@ -25,12 +25,13 @@ function browser(t) {
   const rect = () => ({ top: 500 + shift - scroller.scrollTop });
   const text = { textContent: "Read needle here", parentElement: { closest: () => null } };
   const message = {
+    dataset: {},
     classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
     querySelectorAll: () => [],
     closest: () => null,
     getBoundingClientRect: rect,
   };
-  const content = { querySelector: () => message };
+  const content = { querySelectorAll: () => [message] };
   const observer = (kind) =>
     class {
       constructor(callback) {

@@ -1,4 +1,5 @@
 import { turnProcessProbe } from "./turn-process";
+import { orderedAssistantBlocksProbe } from "./ordered-assistant-blocks";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
@@ -253,6 +254,7 @@ globalThis.transcriptRenderProbe = async () => {
       taskLifecycleUpdated: true,
       taskTimingUpdated: true,
       turnProcess: await turnProcessProbe(),
+      orderedAssistantBlocks: await orderedAssistantBlocksProbe(),
       textUpdateDurationMs,
     };
   } finally {

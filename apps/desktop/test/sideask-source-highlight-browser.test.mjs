@@ -70,14 +70,22 @@ function App(){
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 
+const orderedFixture = fixture.replace("const parent=", `
+const split = answer.content.indexOf('**');
+answer.assistantParts = [{type:'text',start:0,end:split},{type:'hostedSearch',roundId:'search'},{type:'text',start:split,end:answer.content.length}];
+answer.hostedSearch = {status:'completed',rounds:[{id:'search',status:'completed',query:'Find source',sources:[]}]};
+const parent=`);
+
 async function rangeGeometry(page, text, occurrence = 0) {
   return page.evaluate(({ needle, occurrence }) => {
-    const root = document.querySelector('[data-message-id="answer"]');
-    if (!root) throw new Error(JSON.stringify({error:document.body.dataset.error,html:document.body.innerHTML.slice(-4000)}));
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const roots = [...document.querySelectorAll('[data-message-id="answer"]')];
+    if (!roots.length) throw new Error(JSON.stringify({error:document.body.dataset.error,html:document.body.innerHTML.slice(-4000)}));
     const nodes = [];
     let full = "", node;
-    while ((node = walker.nextNode())) { nodes.push({ node, start: full.length }); full += node.data; }
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while ((node = walker.nextNode())) { nodes.push({ node, start: full.length }); full += node.data; }
+    }
     const firstMatch = full.indexOf(needle);
     const start = occurrence === 0 ? firstMatch : full.indexOf(needle, firstMatch + needle.length);
     if (start < 0) throw new Error(`Missing source text: ${needle}`);
@@ -127,12 +135,13 @@ async function waitForMark(page) {
   assert.equal(await page.evaluate(() => document.querySelectorAll(".sideask-text-selected, .message-row.sideask-source-selected").length), 0);
 }
 
-test("saved exact source text survives close, navigation and reload and reopens the same SideAsk", { timeout: 120000 }, async () => {
+for (const variant of ["legacy", "ordered unique", "ordered repeated"]) test(`${variant}: saved exact source text survives close, navigation and reload and reopens the same SideAsk`, { timeout: 120000 }, async () => {
+  const ordered = variant !== "legacy";
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? process.env.TEMP, "sideask-source-"));
   let server, browser, page;
   try {
     const entry = join(dir, "entry.tsx"), bundle = join(dir, "bundle.js");
-    writeFileSync(entry, fixture);
+    writeFileSync(entry, ordered ? orderedFixture : fixture);
     await build({ entryPoints: [entry], outfile: bundle, bundle: true, format: "esm", platform: "browser", jsx: "automatic", target: "es2022", loader: { ".woff": "dataurl", ".woff2": "dataurl", ".ttf": "dataurl" }, nodePaths: [join(root, "node_modules"), join(root, "../../node_modules")], plugins: [{ name: "api-boundary", setup(b) {
       b.onResolve({ filter: /(?:^|[\\/])api(?:\.ts)?$/ }, a => ({ path: a.path, namespace: "mock-api" }));
       b.onLoad({ filter: /.*/, namespace: "mock-api" }, () => ({ loader: "js", contents: 'export const api=new Proxy({}, {get:(_,key)=>(...args)=>{const fn=window.fixture?.api[key];if(!fn)throw Error("Unexpected API: "+String(key));return fn(...args)}});' }));
@@ -151,6 +160,22 @@ test("saved exact source text survives close, navigation and reload and reopens 
     await page.goto(url);
     await page.waitForFunction(() => Boolean(window.fixture && document.querySelector('[data-message-id="answer"]')));
     assert.deepEqual(await highlights(page), []);
+    if (variant === "ordered unique") {
+      const unique = await rangeGeometry(page, "untouched tail");
+      await mouse(page, "mousePressed", unique.x - 2, unique.y);
+      await mouse(page, "mouseMoved", unique.endX + 1, unique.endY, { buttons: 1 });
+      await mouse(page, "mouseReleased", unique.endX + 1, unique.endY);
+      assert.equal(await page.evaluate(() => getSelection().toString()), "untouched tail");
+      const label = await page.evaluate(() => window.fixture.sideAskLabel);
+      await page.getByRole("button", { name: label, exact: true }).click();
+      await page.waitForFunction(() => Boolean(document.querySelector(".sideask-panel-input")));
+      assert.deepEqual(await page.evaluate(() => {
+        const target = window.fixture.store.getState().sideAskPanelTarget;
+        return { messageId: target.messageId, selectedText: target.selectedText, occurrence: target.selectedTextOccurrence,
+          highlights: [...(CSS.highlights.get("sideask-source-selected") || [])].map(range => range.toString()) };
+      }), { messageId: "answer", selectedText: "untouched tail", occurrence: 0, highlights: ["untouched tail"] });
+      await closePanel(page);
+    }
 
     const rect = await rangeGeometry(page, selectedText, 1);
     await mouse(page, "mousePressed", rect.x - 2, rect.y);
@@ -169,8 +194,8 @@ test("saved exact source text survives close, navigation and reload and reopens 
     // selectedText; question is empty and displayQuestion is optional here.
     assert.deepEqual(await page.evaluate(() => {
       const relation = window.fixture.store.getState().sessions.find(s => s.id === "child").sideAskParent;
-      return { question: relation.question, selectedText: relation.selectedText, occurrence: relation.selectedTextOccurrence, hasDisplayQuestion: "displayQuestion" in relation };
-    }), { question: "", selectedText, occurrence: 1, hasDisplayQuestion: false });
+      return { messageId: relation.messageId, question: relation.question, selectedText: relation.selectedText, occurrence: relation.selectedTextOccurrence, hasDisplayQuestion: "displayQuestion" in relation };
+    }), { messageId: "answer", question: "", selectedText, occurrence: 1, hasDisplayQuestion: false });
     await page.locator(".sideask-panel-input").fill("Explain this selection");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.waitForFunction(() => window.fixture.calls.prompts.length === 1);

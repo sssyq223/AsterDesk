@@ -272,6 +272,12 @@ Offline regression coverage: `src/assistant-provider-replay.test.ts` validates t
 bounded codec and `src/provider-replay-runtime.test.ts` exercises save/reload,
 provider/model fallback, child tool alignment and a real explicit Task resume.
 
+`assistantParts` is separate display-only metadata: UTF-16 ranges into the unchanged
+text/thinking fields and normalized search-round IDs in provider block order.
+The main Runtime emits this table with coherent text/search snapshots, including
+delta transport and final/aborted rows. It never supplies replay or model context.
+`src/assistant-display-runtime.test.ts` covers the public prompt/stream/wire path.
+
 ## Validation
 
 Set `ASTERDESK_REQUEST_DIAGNOSTICS=1` in the sidecar environment to inspect

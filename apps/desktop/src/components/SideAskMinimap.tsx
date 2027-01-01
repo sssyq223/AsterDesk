@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useAppStore } from "../stores/app-store";
 import type { SessionMeta } from "../lib/sidebar-preferences";
 import { resolveSideAskSelection } from "../lib/sideask";
+import { findSourceTextRange, sourceMessageBubbles } from "../lib/sideask-source-selection";
 
 type SideAskMarker = {
   childId: string;
@@ -17,35 +18,6 @@ type SideAskMarker = {
 
 const MARKER_HEIGHT = 8;
 const POPOVER_HEIGHT = 180;
-
-function findTextRange(root: HTMLElement, text: string, occurrence = 0): Range | null {
-  const needle = text.trim();
-  if (!needle || typeof document === "undefined") return null;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const nodes: { node: Text; start: number; end: number }[] = [];
-  let fullText = "";
-  let current: Node | null;
-  while ((current = walker.nextNode())) {
-    const node = current as Text;
-    const start = fullText.length;
-    fullText += node.data;
-    nodes.push({ node, start, end: fullText.length });
-  }
-  if (!Number.isSafeInteger(occurrence) || occurrence < 0) return null;
-  let startIndex = -1;
-  for (let index = 0; index <= occurrence; index += 1) {
-    startIndex = fullText.indexOf(needle, startIndex + 1);
-    if (startIndex < 0) return null;
-  }
-  const endIndex = startIndex + needle.length;
-  const startNode = nodes.find((entry) => startIndex >= entry.start && startIndex < entry.end);
-  const endNode = nodes.find((entry) => endIndex > entry.start && endIndex <= entry.end);
-  if (!startNode || !endNode) return null;
-  const range = document.createRange();
-  range.setStart(startNode.node, startIndex - startNode.start);
-  range.setEnd(endNode.node, endIndex - endNode.start);
-  return range;
-}
 
 
 function parentFor(meta: SessionMeta | undefined) {
@@ -196,14 +168,11 @@ export const SideAskMinimap = memo(function SideAskMinimap({
     };
     const refresh = () => {
       clear();
-      const rows = Array.from(scroll.querySelectorAll<HTMLElement>("[data-message-id]"));
       const add = (messageId: string, question?: string, selectedText?: string, marker?: SideAskMarker, occurrence = marker?.selectedTextOccurrence) => {
-        const node = rows.find((row) => row.dataset.messageId === messageId);
-        const bubble = node?.closest<HTMLElement>(".message-bubble") ?? node;
-        if (!bubble) return;
-        const text = resolveSideAskSelection(bubble.textContent || "", question, selectedText);
-        const range = text ? findTextRange(bubble, text, occurrence) : null;
-        if (range) ranges.push({ bubble, range, marker });
+        const bubbles = sourceMessageBubbles(scroll, messageId);
+        const text = resolveSideAskSelection(bubbles.map(bubble => bubble.textContent || "").join(" "), question, selectedText);
+        const match = text ? findSourceTextRange(bubbles, text, occurrence) : undefined;
+        if (match) ranges.push({ ...match, marker });
       };
       for (const marker of markers) {
         add(marker.parentMessageId, marker.displayQuestion || marker.question, marker.selectedText, marker);

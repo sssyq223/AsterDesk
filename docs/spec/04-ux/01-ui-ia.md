@@ -202,6 +202,14 @@ destination, chat as the home surface, tools and permissions inline.
   offers guarded rollback; it is not a global transcript entry. A background
   session's message, tool, and permission events never replace or cover the
   visible conversation.
+- Within an assistant response, text, hosted searches and optional thinking
+  follow the original provider block order. Opening and intermediate prose stays
+  before/between the corresponding tool rows, with distinct block boundaries;
+  completing/collapsing the process must not move all tools before that prose.
+  Streaming snapshots and reopened history share the same validated display
+  ranges. Legacy rows recover order only from exact matching replay metadata;
+  otherwise they retain the legacy layout. Display slices keep source identity
+  for copy, quote and search without repeating whole-message actions.
 
 ### 3.2 Sidebar project groups
 

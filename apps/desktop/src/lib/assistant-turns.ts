@@ -4,11 +4,11 @@ import type {
   MessageUsage,
   UiMessage,
 } from "@asterdesk/shared";
-import { hostedSearchRounds } from "@asterdesk/shared";
+import { projectAssistantDisplayParts, type AssistantDisplayMessage } from "./assistant-display-parts";
 import { isDelegationActivityItem } from "@asterdesk/chat-ui/transcript";
 import { responseGenerationTokenCount } from "./context-usage";
 
-export type AssistantActivityItem =
+export type AssistantActivityItem = { key?: string; sourceMessage?: UiMessage } & (
   | { kind: "thinking"; message: UiMessage }
   | {
       kind: "tool";
@@ -21,7 +21,7 @@ export type AssistantActivityItem =
       message: UiMessage;
       /** One provider search round of the message; each round is a row. */
       round: HostedSearchRound;
-    };
+    });
 
 /** One row a delegate produced, in the order the delegate produced it. */
 export type SubagentRunItem =
@@ -46,7 +46,7 @@ export type SubagentRun = {
 };
 
 export type AssistantTurnPart =
-  | { kind: "message"; message: UiMessage }
+  | AssistantDisplayMessage
   | { kind: "compaction"; mark: ContextCompactionMark }
   | {
       kind: "activity";
@@ -295,40 +295,16 @@ export function buildTranscriptEntries(
       return;
     }
 
-    if (message.error) {
-      // Keep the structured error as a separate visible row, but retain the
-      // current turn anchor. Providers can deliver a final thinking/tool frame
-      // after the error; attaching that frame to a new turn would move the
-      // running clock to the transcript tail (D402).
-      const thinking = messageThinking(message);
-      const current = ensureTurn(message);
-      if (thinking || (message.content || "").trim()) {
-        if (thinking) pushActivity({ kind: "thinking", message });
-        if ((message.content || "").trim()) {
-          current.parts.push({ kind: "message", message });
-          if (!current.anchorId) current.anchorId = message.id;
-        }
-      } else {
-        // Even a rejected request owns a clock and a compaction anchor. The
-        // structured error card still renders separately, outside its process.
-        current.parts.push({ kind: "message", message });
-      }
-      entries.push({ kind: "assistant-error", message });
-      return;
-    }
-
     const current = ensureTurn(message);
-    const thinking = messageThinking(message);
-    if (thinking) pushActivity({ kind: "thinking", message });
-    for (const round of hostedSearchRounds(message.hostedSearch)) {
-      pushActivity({ kind: "hostedSearch", message, round });
-    }
-    if ((message.content || "").trim() || !thinking) {
-      current.parts.push({ kind: "message", message });
-      if (!current.anchorId && (message.content || "").trim()) {
-        current.anchorId = message.id;
+    for (const part of projectAssistantDisplayParts(message)) {
+      if (part.kind === "message") {
+        current.parts.push(part);
+        if (!current.anchorId && part.message.content.trim()) current.anchorId = message.id;
+      } else {
+        pushActivity(part);
       }
     }
+    if (message.error) entries.push({ kind: "assistant-error", message });
     return;
 
   };
@@ -485,7 +461,7 @@ function insertCompactionPart(
   messageId: string,
   mark: ContextCompactionMark,
 ): AssistantTurnEntry | undefined {
-  for (let partIndex = 0; partIndex < entry.parts.length; partIndex += 1) {
+  for (let partIndex = entry.parts.length - 1; partIndex >= 0; partIndex -= 1) {
     const part = entry.parts[partIndex];
     if (part.kind === "message") {
       if (part.message.id !== messageId) continue;
@@ -499,7 +475,7 @@ function insertCompactionPart(
       return { ...entry, parts };
     }
     if (part.kind !== "activity") continue;
-    const itemIndex = part.items.findIndex((item) => item.message.id === messageId);
+    const itemIndex = part.items.findLastIndex((item) => item.message.id === messageId);
     if (itemIndex < 0) continue;
     if (
       mark.phase === undefined &&
@@ -822,7 +798,7 @@ function reuseActivityItem(
   previous: AssistantActivityItem | undefined,
   next: AssistantActivityItem,
 ): AssistantActivityItem {
-  if (!previous || previous.kind !== next.kind || previous.message !== next.message) {
+  if (!previous || previous.kind !== next.kind || previous.message !== next.message || previous.key !== next.key) {
     return next;
   }
   if (previous.kind === "tool" && next.kind === "tool") {
@@ -851,7 +827,7 @@ function reuseTurnPart(
 ): AssistantTurnPart {
   if (!previous || previous.kind !== next.kind) return next;
   if (previous.kind === "message" && next.kind === "message") {
-    return previous.message === next.message ? previous : next;
+    return previous.message === next.message && previous.key === next.key ? previous : next;
   }
   if (previous.kind === "compaction" && next.kind === "compaction") {
     return previous.mark === next.mark ? previous : next;
@@ -944,9 +920,15 @@ export function reuseTranscriptEntries(
 export function assistantTurnMessages(
   entry: AssistantTurnEntry,
 ): UiMessage[] {
-  return entry.parts.flatMap((part) =>
-    part.kind === "message" && part.message.role === "assistant" ? [part.message] : [],
-  );
+  const messages = new Map<string, UiMessage>();
+  for (const part of entry.parts) {
+    const sources = part.kind === "message" ? [part.sourceMessage ?? part.message]
+      : part.kind === "activity" ? part.items.flatMap(item => item.sourceMessage ? [item.sourceMessage] : []) : [];
+    for (const message of sources) {
+      if (message.role === "assistant") messages.set(message.id, message);
+    }
+  }
+  return [...messages.values()];
 }
 
 /**
@@ -964,9 +946,9 @@ export function transcriptEntryMessages(
   return entries.flatMap((entry) => {
     if (entry.kind === "message") return [entry.message];
     if (entry.kind === "assistant-error") return [entry.message];
-    if (entry.kind === "assistant-turn") return entry.parts.flatMap((part) =>
-      part.kind === "message" ? [part.message] : [],
-    );
+    if (entry.kind === "assistant-turn") return [...new Map(entry.parts.flatMap((part) =>
+      part.kind === "message" ? [[part.message.id, part.sourceMessage ?? part.message] as const] : [],
+    )).values()];
     return [];
   });
 }

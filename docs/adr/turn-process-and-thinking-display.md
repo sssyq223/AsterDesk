@@ -30,6 +30,12 @@ completed compaction anchored within a turn stays at its chronological position;
 live marks also remain in their anchored process. This changes presentation only,
 not checkpoint boundaries or persisted anchors.
 
+Within a single response, validated ordered display metadata overrides prose
+folding: opening and intermediate text stays visible in its original position
+around hosted-search rows, even when settled activity is collapsed. See
+[Ordered assistant display blocks](ordered-assistant-display-blocks.md).
+Rows without recoverable order retain the legacy projection described above.
+
 Detailed mode does not wrap a process: thinking, tools and intermediate
 assistant text stay in transcript order beside the answer. Compact mode starts
 completed process areas collapsed. Manual disclosure choices survive
