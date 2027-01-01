@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { Script } from "node:vm";
 import { WebSocket } from "ws";
+import { mobileClientHtml } from "@asterdesk/remote-web";
 import { assertMobileTranscriptRendering, mobileSection } from "./helpers/mobile-transcript-rendering.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -70,6 +71,13 @@ test("LAN saved port never silently changes, default port is stable, and reconfi
     if (oldPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = oldPort;
   }
 });
+test("shipped mobile transcript renders shared React output", { timeout: 60_000 }, async () => {
+  const page = mobileClientHtml({ appVersion: "test", subprotocol: RACP_WS_SUBPROTOCOL });
+  const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, "mobile page should contain its client script");
+  await assertMobileTranscriptRendering(script);
+});
+
 test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { timeout: 60_000 }, async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-test-"));
   const session = {
@@ -224,7 +232,6 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     const mobileMessageId = new Script(`${script.slice(uuidHelperStart, uuidHelperEnd)};mobileUuid()`).runInNewContext({ Math, Uint8Array });
     assert.match(mobileMessageId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     assert.match(script, /id:mobileUuid\(\)/, "mobile optimistic and durable user rows should share one UUID");
-    await assertMobileTranscriptRendering(script);
     assert.match(script, /function formatMessageTimestamp\(value,now=Date\.now\(\)\)/, "mobile messages should format their recorded time like desktop messages");
     const timestampHelperStart = script.indexOf("function formatMessageTimestamp(value");
     const timestampHelperEnd = script.indexOf("\nfunction messageModelLabel", timestampHelperStart);
@@ -268,7 +275,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(script, /item\.delta/, "mobile client should consume stream deltas");
     assert.match(script, /tool\.progress/, "mobile client should consume tool progress");
     // Tool grouping, summary copy and disclosure state are checked against the
-    // actual shared React output by assertMobileTranscriptRendering above.
+    // actual shared React output in the dedicated transcript rendering test.
     assert.match(page, /\.tool-activity-group\[open\]>summary \.tool-activity-caret\{transform:rotate\(90deg\)\}/, "mobile tool disclosure should show its expanded state");
     assert.match(page, /\.composer-toolbar button,\.composer-toolbar select,\.composer-toolbar \.menu-trigger\{font-size:12px;font-weight:400\}/, "mobile composer controls should use the desktop toolbar type weight");
     assert.match(script, /function isMobileThinkingActive\(message\)/, "mobile thinking rows should share the desktop active-state rule");
@@ -280,7 +287,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(script, /openProjects/, "mobile client should keep project accordion state");
     assert.match(script, /aria-expanded/, "mobile project rows should expose their expanded state");
     // Shared sidebar chevrons and expanded-state semantics are checked against
-    // the rendered React output by assertMobileTranscriptRendering above.
+    // the rendered React output in the dedicated transcript rendering test.
     assert.match(script, /function bindSwipe\(row,content\)/, "mobile project and session rows should support horizontal swipe gestures");
     assert.match(script, /call\('session\/delete'/, "mobile session deletion should use RACP");
     assert.match(script, /call\('project\/delete'/, "mobile project deletion should use RACP");

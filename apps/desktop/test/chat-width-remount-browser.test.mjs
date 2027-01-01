@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -8,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import tailwindcss from "@tailwindcss/vite";
+import { launchIsolatedBrowser } from "./helpers/isolated-browser.mjs";
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -34,6 +34,7 @@ test("a remounted conversation band appears at its persisted width without repla
 }, async (t) => {
   const scratch = resolve(process.env.PI_SCRATCH_DIR ?? tmpdir());
   const dir = mkdtempSync(join(scratch, "chat-width-remount-"));
+  let isolated;
   try {
     const entry = join(dir, "entry.jsx");
     const store = join(dir, "store.js");
@@ -92,22 +93,26 @@ function Fixture() {
 const band = () => document.querySelector('.thread-content');
 const bandWidth = () => +band().getBoundingClientRect().width.toFixed(2);
 const app = createRoot(document.getElementById('root'));
-const wait = ms => new Promise(done => setTimeout(done, ms));
+const nextFrame = () => new Promise(done => requestAnimationFrame(done));
 
-// Timer-driven, not rAF: headless virtual time does not run animation frames,
-// and a timeout still observes the animated value of a running transition.
+// Sample real browser frames so the production double-rAF mount hold runs
+// before checking that subsequent preference changes can animate.
 (async () => {
   await act(async () => { app.render(<Fixture />); });
   samples.push(bandWidth());
-  for (let i = 0; i < 14; i += 1) { await wait(20); samples.push(bandWidth()); }
+  for (let i = 0; i < 14; i += 1) { await nextFrame(); samples.push(bandWidth()); }
   const settledTransition = getComputedStyle(band()).getPropertyValue('--chat-width-transition').trim();
   const firstFrame = samples[0];
   // A width change after settling must still animate: the hold must not leak.
-  await act(async () => { globalThis.fixtureState = { settings: { chatContentMaxWidth: 640 } }; });
+  await act(async () => {
+    globalThis.fixtureState = { settings: { chatContentMaxWidth: 640 } };
+    app.render(<Fixture />);
+  });
   const afterChange = getComputedStyle(band()).getPropertyValue('--chat-width-transition').trim();
+  const preferredWidth = getComputedStyle(band()).getPropertyValue('--chat-content-max-width').trim();
   await act(async () => { app.unmount(); });
   document.getElementById('results').textContent = JSON.stringify({
-    flushReadWidth, samples, firstFrame, settledTransition, afterChange,
+    flushReadWidth, samples, firstFrame, settledTransition, afterChange, preferredWidth,
     pane: PANE,
   });
 })().catch(error => {
@@ -150,35 +155,21 @@ const wait = ms => new Promise(done => setTimeout(done, ms));
       " if (n && !n.textContent) n.textContent = JSON.stringify({ error: String(m) }); };" +
       "window.addEventListener('error', e => window.__fail(e.message || e.error));" +
       "window.addEventListener('unhandledrejection', e => window.__fail(e.reason));</script>";
+    writeFileSync(join(dir, "fixture.js"), script);
     writeFileSync(
       page,
       `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
 <style>${styles}</style></head><body><div id="root"></div><pre id="results"></pre>
 ${guard}
-<script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`,
+<script src="fixture.js"></script></body></html>`,
     );
 
-    const dom = execFileSync(
-      browser,
-      [
-        "--headless=new",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-background-networking",
-        "--window-size=1400,900",
-        `--user-data-dir=${join(dir, "profile")}`,
-        "--virtual-time-budget=6000",
-        "--dump-dom",
-        pathToFileURL(page).href,
-      ],
-      { encoding: "utf8", timeout: 60000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    const raw = dom.match(/<pre id="results">([^<]+)<\/pre>/)?.[1];
-    assert.ok(raw, `browser regression results missing: ${dom.slice(-1500)}`);
-    const result = JSON.parse(
-      raw.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"),
-    );
+    isolated = await launchIsolatedBrowser(dir);
+    const browserPage = await isolated.newPage();
+    await browserPage.goto(pathToFileURL(page).href);
+    await browserPage.waitForFunction(() => !!document.getElementById('results')?.textContent);
+    const result = await browserPage.evaluate(() => JSON.parse(document.getElementById('results').textContent));
     assert.equal(result.error, undefined, JSON.stringify(result));
     t.diagnostic(`band width samples after mount: ${result.samples.join(", ")}`);
 
@@ -193,9 +184,11 @@ ${guard}
 
     // The hold must be released so later width changes (drag, toggles) animate:
     // the surface falls back to the `.main-pane` transition value, not `0s`.
+    assert.equal(result.preferredWidth, "640px", "the preference update must reach the mounted surface");
     assert.notEqual(result.afterChange, "0s", "the mount hold must not leak into later width changes");
     assert.notEqual(result.settledTransition, "0s", "the mount hold must be released after settling");
   } finally {
+    await isolated?.close();
     assert.ok(resolve(dir).startsWith(scratch + sep));
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

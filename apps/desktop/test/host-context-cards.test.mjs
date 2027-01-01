@@ -180,11 +180,12 @@ exercise().then(() => get('#result').textContent = 'pass', error => get('#result
     const script = output.find(item => item.type === "chunk").code;
     const css = output.find(item => item.fileName.endsWith(".css")).source;
     const page = join(dir, "fixture.html");
+    writeFileSync(join(dir, "fixture.js"), script);
     writeFileSync(page, `<!doctype html><meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
       <style>${css}</style><pre id="result"></pre><div id="root" style="width:280px"></div>
       <script>window.onerror = message => document.querySelector('#result').textContent = encodeURIComponent(message);</script>
-      <script>${script.replaceAll("</script", "<\\/script")}</script>`);
+      <script src="fixture.js"></script>`);
     const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
       `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=15000", "--dump-dom", pathToFileURL(page).href,
     ], { encoding: "utf8", timeout: 60000, maxBuffer: 32 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
