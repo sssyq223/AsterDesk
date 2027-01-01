@@ -1,6 +1,7 @@
 export * from "./host-client.js";
 export { ASSISTANT_SESSION_TASK_DESCRIPTION } from "./assistant-prompt.js";
-export type { AssistantWakeDecisionContext } from "./assistant-wake-context.js";
+export type { AssistantWakeDecisionContext, AssistantWakeDispatchContext } from "./assistant-wake-context.js";
+export { parseAssistantWakeDispatchContext } from "./assistant-wake-context.js";
 export { formatMessageTimestamp, stampUserMessagesForLlm } from "./message-timestamps.js";
 export * from "./model-capabilities.js";
 export * from "./mode-prompts.js";

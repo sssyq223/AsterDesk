@@ -2816,12 +2816,47 @@ persona, current time, program-owned internal `wakePrompt` and optional
 authorized task/reminder snapshots. It is not a normal user turn and creates
 no owner message or receipt.
 
+For each admitted check the controller captures a detached
+`dispatchContext: { state: AssistantWakeDecisionContext, trigger: "manual" | "automatic" }`
+using the ordinary-turn state projection after budget reservation. Its session
+and `observedAt` match the dispatch session/time; `pending` is null. Main and
+Runtime validate exact fields, bounded values and enabled/not-paused/not-waiting
+state before asynchronous dispatch/provider I/O. A present invalid snapshot
+returns `invalid_input`; missing legacy input is explicitly unavailable, never
+inferred from history. This snapshot is advisory, not a new authorization source
+or live state: control changes still abort generation, with existing owner,
+session, backend and Host atomic-publication fences unchanged.
+
+The trusted tail on every model request repeats current state and scope rules.
+Current status supersedes historical pause/off statements after native resume;
+the model cannot resume anything itself. Historical one-turn reply constraints
+such as "only reply received to this message" applied to that ordinary response,
+not this check. Prefer one brief question for a clearly unfinished activity the
+owner explicitly asked to revisit, unless newer completion, cancellation or stop
+requests override it. An empty task/reminder list does not establish completion
+of conversation-only work. Historical owner preferences remain data to interpret,
+not fresh instructions or authority. State and scope guidance share the existing
+input-budgeted transient tail without persistence, new owner turns, extra calls,
+retries, tools or any parser relaxation.
+
 Only `read_tasks` and `read_reminders` are available, with at most two total read
 calls over at most three model requests and no provider retry. No memory tools,
 reminder mutations, workers, scheduling, delegation, file/browser access,
 notifications or transcript writes are available. Web search is off. The
 operation retains a 60-second deadline, AbortSignal cancellation and bounded
 context/input/output budgets.
+
+Each request adds a transient trusted system tail after the complete replayed
+tool call/result batch. It states the remaining read-call budget, that snapshots
+and conversation are data rather than format instructions, and concrete final
+JSON reply/silence examples. Earlier phase tails are not replayed or persisted.
+When both reads have been consumed, use the supported SDK `toolChoice: "none"`
+while retaining declarations and original replay metadata; still reject any
+provider-issued over-budget or unauthorized call. A valid decision may finish
+before the read budget is spent. Include the tail in input-budget admission.
+Do not add owner turns, extra requests, repair passes or retries. This is portable
+phase guidance, not guaranteed JSON/schema constrained decoding; malformed final
+responses continue to fail closed with the existing safe diagnostics.
 
 Model-authored output is strictly `{ text: string | null }`: `nextWake` and all
 other extra fields are invalid. Native runtime usage, accounting and typed error
@@ -2857,9 +2892,11 @@ snippets, repair JSON/fences, accept truncated output or retry for diagnostics.
 Transient tool responses retain their original protocol metadata and complete
 call/result pairs for the same selected model. Never display or additionally
 persist replay metadata. Local HTTP adapter regressions exercise same-batch and
-split reads through real serialization, followed by text, silence, HTTP errors,
-timeout and cancellation. Passing fixtures do not establish the cause of a
-historical provider failure whose original details were discarded.
+split reads through real Completions and Responses serialization, trusted phase
+tails and final `tool_choice: "none"`, followed by text, silence, HTTP errors,
+timeout and cancellation. Contract fixtures do not measure model compliance or
+establish the cause/content of a historical provider failure whose original
+response was discarded.
 
 Main rechecks consent, generation, owner and idle fences before publication.
 Host's `session.appendWakeMessage` atomically verifies primary identity, session

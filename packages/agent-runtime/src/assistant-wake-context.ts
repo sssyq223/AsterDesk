@@ -87,3 +87,30 @@ export function assistantWakeContextPrompt(context: AssistantWakeDecisionContext
   return header + policy + actionRouting + summary + inactive
     + "Legacy pending data does not establish a scheduled appointment. Counters are advisory, not permission or a promise of a check.\nSnapshot JSON: " + JSON.stringify(context);
 }
+
+/** Controller-owned admission snapshot for one isolated check, never a permission grant. */
+export type AssistantWakeDispatchContext = {
+  state: AssistantWakeDecisionContext;
+  trigger: "manual" | "automatic";
+};
+
+/** A present but invalid snapshot must fail closed before provider I/O. */
+export function parseAssistantWakeDispatchContext(value: unknown, sessionId: string, now: string): AssistantWakeDispatchContext | undefined {
+  try {
+    const row = exactRecord(value, ["state", "trigger"]);
+    if (!row || (row.trigger !== "manual" && row.trigger !== "automatic")) return;
+    const state = parseAssistantWakeContext(row.state, sessionId);
+    if (!state || Date.parse(state.observedAt) !== Date.parse(now) || !state.enabled || state.paused || state.waiting || state.pending !== null) return;
+    return { state, trigger: row.trigger };
+  } catch { return undefined; }
+}
+
+/** Contains only validated, bounded state; historical/tool text stays in data channels. */
+export function assistantWakeDispatchPrompt(context: AssistantWakeDispatchContext | undefined): string {
+  const header = "# Current idle check state\n";
+  const policy = "This advisory controller snapshot was captured for this admitted check, not at app startup. For current wake status it supersedes historical pause/off statements, prior snapshots and assistant promises. It is not live during generation and grants no permission. The controller rechecks consent, identity and cancellation before publishing. Never infer consent from history or resume/enable anything yourself.\n";
+  if (!context) return header + policy + "Current idle check state unavailable. Do not infer enabled/resumed state, claim an appointment or promise future contact.";
+  return header + policy
+    + "This check was admitted with idle checks enabled, not paused and not waiting for owner input. A manual trigger confirms this check only; an automatic trigger uses the program's idle policy. Neither schedules future contact.\nSnapshot JSON: "
+    + JSON.stringify(context);
+}

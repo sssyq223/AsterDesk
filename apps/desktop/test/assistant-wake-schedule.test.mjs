@@ -331,3 +331,22 @@ test('confirmed idle check publishes into the live renderer transcript before re
  assert.deepEqual(state.messages, f.delivered);
  assert.deepEqual(f.errors, []);
 });
+
+test('captures bounded post-admission state for automatic and manual starts without changing ordinary-turn projection', async t => {
+ const f = await fixture(t); await f.enable();
+ const seen = [];
+ f.result(async input => {
+  seen.push(structuredClone(input.dispatchContext));
+  assert.equal(input.dispatchContext.state.observedAt, new Date(input.now).toISOString());
+  const ordinary = await f.controller.wakeDecisionContext('owner');
+  assert.deepEqual(input.dispatchContext.state, ordinary);
+  return { text: null };
+ });
+ f.advance(45 * MIN); await f.controller.tick();
+ await f.command({ kind: 'wake.runNow' });
+ assert.deepEqual(seen.map(value => value.trigger), ['automatic', 'manual']);
+ assert.ok(seen.every(value => value.state.enabled && !value.state.paused && !value.state.waiting && value.state.pending === null));
+ assert.deepEqual(seen.map(value => value.state.remainingAutomaticRuns), [3, 3]);
+ assert.equal(seen[0].state.silentCount, 0); assert.equal(seen[1].state.silentCount, 1);
+ assert.equal((await f.snapshot()).state.cycleChecks, 2);
+});

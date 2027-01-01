@@ -185,3 +185,27 @@ test('isolated dispatch passes safe validation metadata and accounting back with
  assert.deepEqual(await run(f), failed);
  assert.equal(calls, 1);
 });
+
+const dispatchContext = () => ({ state: { sessionId: 'assistant', observedAt: '2027-01-01T12:00:00.000Z',
+  enabled: true, paused: false, waiting: false, silentCount: 0, remainingAutomaticRuns: 4,
+  timeZone: 'UTC', pending: null }, trigger: 'manual' });
+test('detaches current dispatch state before awaits and forwards it unchanged to isolated RPC', async () => {
+  const data = { ...input(), dispatchContext: dispatchContext() };
+  const before = structuredClone(data.dispatchContext);
+  const f = fixture({ resolveCurrent: async () => {
+    data.dispatchContext.state.paused = true;
+    data.dispatchContext.trigger = 'automatic';
+    return { binding: { id: 'fixture', modelId: 'current' } };
+  } });
+  assert.deepEqual(await run(f, data), result);
+  assert.deepEqual(f.calls[0].params.input.dispatchContext, before);
+});
+test('invalid present dispatch state is refused before auth, snapshot reads or model RPC', async () => {
+  for (const change of [value => { value.state.sessionId = 'other'; }, value => { value.state.paused = true; },
+    value => { value.state.observedAt = '2026-12-31T12:00:00Z'; }, value => { value.trigger = 'history'; }]) {
+    const state = dispatchContext(); change(state);
+    const f = fixture({ resolveCurrent: assert.fail, readTasks: assert.fail });
+    assert.equal((await run(f, { ...input(), dispatchContext: state })).error, 'invalid_input');
+    assert.equal(f.calls.length, 0);
+  }
+});

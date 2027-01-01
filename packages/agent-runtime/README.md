@@ -137,14 +137,46 @@ legacy `nextWake`, fail closed as `invalid_response` without retry. Usage and
 accounting remain attached even to failures. Completion/correction overrides old
 follow-up context; do not manufacture user activity or repeat completed topics.
 
+Each admitted check also carries `dispatchContext: { state, trigger }` from the
+controller, using the same bounded state projection as normal owner turns.
+`trigger` is `manual` or `automatic`; the detached state describes admission,
+not live permission. Main and Runtime validate session/time, exact fields and
+enabled/not-paused/not-waiting state; a malformed present snapshot fails before
+provider I/O. Legacy callers may omit it, which explicitly means unavailable,
+never inferred consent. Every request tail repeats this snapshot and instruction
+scope, so historical pause statements do not masquerade as current status after
+native resume. One-turn "only reply received" constraints end with that ordinary
+reply. An explicit request to revisit still-unfinished work favors a brief
+question; newer completion, cancellation or stop requests take precedence.
+Empty task/reminder lists do not mark conversation-only activities complete.
+No history/tool text is promoted to system instructions; existing controller
+abort/revalidation and Host publication fences remain authoritative.
+
+Every request includes a transient trusted system tail after complete tool
+call/result pairs: remaining read calls, data-versus-instruction boundaries and
+explicit reply/silence JSON examples. When both reads are spent, the supported
+SDK `toolChoice: "none"` ends tool selection without dropping declarations or
+protocol replay. A decision may finish earlier. Admission counts the full tail;
+it does not add an owner turn, a request, a repair pass or an extra retry.
+These phase instructions are not constrained decoding: malformed final text
+still fails closed, even if a provider ignores the finalization instructions.
+
 Offline coverage: `assistant-wake-context.test.ts` validates the boundary;
 `assistant-wake-context-runtime.test.ts` exercises normal owner turns through real
 reused sidecar/runtime Completions and Responses adapters, actual desktop schemas,
 reminder/memory/execute dispatch and enabled/paused/off/waiting/unavailable state.
 `assistant-wake.test.ts` covers isolated reply/silence, extra-field and write
-rejection, budgets, cancellation and accounting. The sidecar suite preserves
-identity, overlap and parent-transport cancellation checks. Only provider transport
-and the parent Host edge are fixtures; no running app or real provider is used.
+rejection, budgets, cancellation and accounting. `assistant-wake-finalization.test.ts`
+checks same-batch/split read phases, final tool selection and strict JSON examples
+through real Completions and Responses HTTP adapters against a local contract
+fixture, not a model-quality simulation or a reconstruction of a prior response.
+`apps/desktop/test/assistant-wake-resume-flow.test.mjs` exercises controller pause,
+new owner input, native resume, two reads, one independent publication, latest
+completion/silence and cancellation through the actual Main/Runtime HTTP path.
+It fixtures Host/provider edges, not model understanding of the conversation.
+The sidecar suite preserves identity, overlap and parent-transport cancellation
+checks. Only provider transport and the parent Host edge are fixtures; no running
+app or real provider is used.
 
 ## Unified workflow
 

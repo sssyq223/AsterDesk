@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Api, AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
 import { generateAssistantWake, type AssistantWakeInput } from "./assistant-wake.js";
+import { estimatePromptTextTokens } from "./compaction-summary-input.js";
 
 const model = { id: "selected-current", provider: "fixture", api: "openai-completions", baseUrl: "https://invalid.test",
   contextWindow: 32_000, maxTokens: 4_000, reasoning: false } as Model<Api>;
@@ -40,7 +41,8 @@ describe("bounded assistant wake", () => {
     const [selected, context, options] = f.complete.mock.calls[0]!;
     expect(selected.id).toBe("selected-current");
     expect(context.systemPrompt).toContain("Persona: concise English.");
-    expect(context.messages).toHaveLength(1);
+    expect(context.messages.filter(message => message.role === "user")).toHaveLength(1);
+    expect(context.messages.at(-1)).toMatchObject({ role: "system", content: expect.stringContaining("Read calls remaining: 2.") });
     expect(JSON.stringify(context)).toContain("Actually, the launch finished just now.");
     expect(JSON.stringify(context)).toContain("not a user message");
     expect(options).toMatchObject({ maxTokens: 1000, maxRetries: 0, disableContinuation: true });
@@ -71,6 +73,46 @@ describe("bounded assistant wake", () => {
     expect(JSON.stringify(context)).toContain('completed');
   });
 
+  it("keeps each phase reminder transient, after paired reads, and leaves replay unchanged", async () => {
+    const first = { ...read("read_tasks"), content: [
+      { type: "text" as const, text: "I will inspect the tasks." }, ...read("read_tasks").content,
+    ] };
+    const second = read("read_reminders", "read-2");
+    const before = structuredClone([first, second]);
+    const f = fixture(first, second, finish("Checked."));
+    expect(await run(f)).toMatchObject({ text: "Checked." });
+    for (const [index, [, context, options]] of f.complete.mock.calls.entries()) {
+      const updates = context.messages.filter(message => message.role === "system");
+      expect(updates).toHaveLength(1);
+      expect(context.messages.at(-1)).toMatchObject({ role: "system", content: expect.stringContaining(`Read calls remaining: ${2 - index}.`) });
+      expect(options?.toolChoice).toBe(index === 2 ? "none" : undefined);
+      expect(context.messages.filter(message => message.role === "assistant")).toEqual(before.slice(0, index));
+      expect(context.messages.filter(message => message.role === "toolResult")).toHaveLength(index);
+    }
+    expect([first, second]).toEqual(before);
+  });
+
+  it("can finalize after one read without spending the remaining read or adding a request", async () => {
+    const f = fixture(read("read_tasks"), finish("Checked."));
+    expect(await run(f)).toMatchObject({ text: "Checked.", accounting: { modelRequests: 2, readToolCalls: 1 } });
+    expect(f.complete.mock.calls[1]![1].messages.at(-1)).toMatchObject({ role: "system",
+      content: expect.stringContaining("Read calls remaining: 1.") });
+    expect(f.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["那两笔报销金额核对出来了吗？", '```json\n{"text":null}\n```', "null"])("still rejects noncontract follow-up text without repair or retry: %s", async raw => {
+    const first = read("read_tasks");
+    first.content.push({ type: "toolCall", name: "read_reminders", id: "read-2", arguments: {} });
+    const f = fixture(first, reply(raw));
+    const result = await run(f);
+    expect(result).toMatchObject({ text: null, error: "invalid_response", failure: { phase: "tool_followup", request: 2,
+      reason: raw === "null" ? "decision_root_invalid" : "decision_json_syntax", stopReason: "stop", textChars: raw.length },
+      accounting: { modelRequests: 2, responses: 2, readToolCalls: 2, unreportedRequests: 0 } });
+    if (raw !== "null") expect(JSON.stringify(result)).not.toContain(raw);
+    expect(f.complete.mock.calls[1]![2]?.toolChoice).toBe("none");
+    expect(f.complete).toHaveBeenCalledTimes(2);
+  });
+
   it("accepts non-final provider turns for reads but never publishes a non-final decision", async () => {
     const f = fixture({ ...read("read_tasks"), endTurn: false }, finish("Checked."));
     expect(await run(f)).toMatchObject({ text: "Checked.", accounting: { modelRequests: 2, readToolCalls: 1 } });
@@ -84,10 +126,25 @@ describe("bounded assistant wake", () => {
     expect(f.complete).not.toHaveBeenCalled();
   });
 
+  it("admits the entire trusted phase tail within the input budget before dispatch", async () => {
+    const baseline = fixture(finish());
+    await run(baseline);
+    const context = baseline.complete.mock.calls[0]![1];
+    const completeCost = estimatePromptTextTokens(JSON.stringify(context)) + 1000 + 512;
+    const withoutTailCost = estimatePromptTextTokens(JSON.stringify({ ...context,
+      messages: context.messages.slice(0, -1) })) + 1000 + 512;
+    expect(completeCost).toBeGreaterThan(withoutTailCost);
+    const bounded = fixture(finish());
+    bounded.binding.model = { ...model, contextWindow: Math.floor((completeCost + withoutTailCost) / 2 / 0.8) };
+    expect(await run(bounded)).toMatchObject({ text: null, error: "input_budget", accounting: { modelRequests: 0 } });
+    expect(bounded.complete).not.toHaveBeenCalled();
+  });
+
   it("stops at the read budget without an extra billable request", async () => {
     const f = fixture(read("read_tasks"), read("read_tasks", "r2"), read("read_reminders", "r3"));
     expect(await run(f)).toMatchObject({ text: null, error: "budget_exhausted",
       accounting: { modelRequests: 3, readToolCalls: 2, responses: 3 } });
+    expect(f.complete.mock.calls[2]![2]?.toolChoice).toBe("none");
     expect(f.complete).toHaveBeenCalledTimes(3);
   });
 
@@ -248,4 +305,58 @@ it("filters unknown stop metadata before returning across the sidecar boundary",
   expect(result.failure).not.toHaveProperty("stopReason");
   expect(result.failure).not.toHaveProperty("endTurn");
   expect(JSON.stringify(result)).not.toContain("PRIVATE_");
+});
+
+describe("idle check dispatch state and instruction scope", () => {
+  const dispatch = () => ({ trigger: "manual" as const, state: {
+    sessionId: "assistant", observedAt: "2027-01-01T12:00:00Z", enabled: true, paused: false,
+    waiting: false, silentCount: 0, remainingAutomaticRuns: 4, timeZone: "UTC", pending: null,
+  } });
+  it("carries current state through every read phase without promoting historical constraints", async () => {
+    const history = [{ role: "user" as const, content: "A debit is unresolved. Ask next time. Stay paused if paused. Only reply received to this message." },
+      { role: "assistant" as const, content: "Received." }];
+    const state = dispatch();
+    const f = fixture(read("read_tasks"), read("read_reminders", "read-2"), finish("Has the debit been identified?"));
+    const data = { ...input(), messages: history, readData: { tasks: [], reminders: [] }, dispatchContext: state };
+    const before = structuredClone(data);
+    expect(await run(f, data)).toMatchObject({ text: "Has the debit been identified?", accounting: { modelRequests: 3, readToolCalls: 2 } });
+    for (const [, context] of f.complete.mock.calls) {
+      const tail = context.messages.at(-1);
+      expect(tail).toMatchObject({ role: "system", content: expect.stringContaining("# Current idle check state") });
+      const text = typeof tail?.content === "string" ? tail.content : "";
+      expect(JSON.parse(text.split("Snapshot JSON: ")[1]!.split("\n")[0]!)).toEqual(state);
+      expect(text).toContain("One-turn reply constraints");
+      expect(text).toContain("Explicit follow-up preference");
+      expect(text).toContain("An empty task/reminder list does not establish completion");
+      expect(text).not.toContain(history[0].content);
+      const envelope = context.messages.find(message => message.role === "user");
+      expect(envelope && typeof envelope.content === "string" && JSON.parse(envelope.content).originalConversation).toEqual(history);
+    }
+    expect(data).toEqual(before);
+  });
+  it.each(["paused", "waiting", "disabled", "wrong_session", "stale", "invalid_trigger"])("refuses invalid present dispatch state before provider I/O: %s", async variant => {
+    const context = dispatch();
+    if (variant === "paused") context.state.paused = true;
+    if (variant === "waiting") context.state.waiting = true;
+    if (variant === "disabled") context.state.enabled = false;
+    if (variant === "wrong_session") context.state.sessionId = "another";
+    if (variant === "stale") context.state.observedAt = "2026-12-31T12:00:00Z";
+    const data = { ...input(), dispatchContext: variant === "invalid_trigger" ? { ...context, trigger: "owner-says-resume" } : context };
+    const f = fixture(finish("Unexpected"));
+    expect(await run(f, data)).toMatchObject({ error: "invalid_input", accounting: { modelRequests: 0 } });
+    expect(f.complete).not.toHaveBeenCalled();
+  });
+  it("keeps missing legacy state unavailable instead of inferring it from history", async () => {
+    const f = fixture(finish());
+    expect(await run(f)).toMatchObject({ text: null });
+    expect(f.complete.mock.calls[0][1].messages.at(-1)).toMatchObject({ content: expect.stringContaining("Current idle check state unavailable") });
+  });
+  it.each(["The debit is fully resolved; do not follow up.", "Cancel follow-up on the debit."])("retains latest completion/cancellation and accepts silence: %s", async latest => {
+    const f = fixture(read("read_tasks"), finish());
+    const data = { ...input(), dispatchContext: dispatch(), messages: [...input().messages, { role: "user" as const, content: latest }] };
+    expect(await run(f, data)).toMatchObject({ text: null, accounting: { modelRequests: 2 } });
+    const context = f.complete.mock.calls[1][1];
+    expect(JSON.stringify(context.messages)).toContain(latest);
+    expect(context.systemPrompt).toContain("completion, cancellation and stop requests");
+  });
 });

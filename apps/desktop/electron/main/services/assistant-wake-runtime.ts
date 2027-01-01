@@ -1,4 +1,5 @@
 import type { RuntimeProviderConfig } from "@asterdesk/agent-runtime";
+import { parseAssistantWakeDispatchContext } from "@asterdesk/agent-runtime";
 import { generateAssistantWake, type AssistantWakeInput, type AssistantWakeResult } from "./assistant-wake-model";
 import type { WakeGenerationInput } from "./assistant-wake-schedule";
 
@@ -27,12 +28,12 @@ const refused = (error: AssistantWakeResult["error"]): AssistantWakeResult => ({
   accounting: { modelRequests: 0, responses: 0, readToolCalls: 0, unreportedRequests: 0 },
 });
 
-function recentMessages(input: { prompt: string; messages: readonly Pick<WakeGenerationInput["messages"][number], "role" | "content" | "status" | "displayTruncated">[] }, now: string, persona?: string): AssistantWakeInput["messages"] | undefined {
+function recentMessages(input: { prompt: string; dispatchContext?: unknown; messages: readonly Pick<WakeGenerationInput["messages"][number], "role" | "content" | "status" | "displayTruncated">[] }, now: string, persona?: string): AssistantWakeInput["messages"] | undefined {
   const newestUser = input.messages.findLast(message => message.role === "user");
   // Never conceal an unfinished/truncated newest user decision by using older history.
   if (newestUser && (newestUser.status !== "complete" || newestUser.displayTruncated)) return;
   const complete = input.messages.filter(message => message.status === "complete" && !message.displayTruncated);
-  let used = JSON.stringify({ now, wakePrompt: input.prompt, instructions: persona ?? "", originalConversation: [] }).length + 1024;
+  let used = JSON.stringify({ now, wakePrompt: input.prompt, dispatchContext: input.dispatchContext, instructions: persona ?? "", originalConversation: [] }).length + 1024;
   if (used > CONTEXT_BUDGET) return;
   let start = complete.length;
   for (let index = complete.length - 1; index >= 0; index--) {
@@ -58,8 +59,10 @@ export function createAssistantWakeRuntime(deps: AssistantWakeRuntimeDependencie
         !input.messages.every(message => message && ["user", "assistant", "system", "tool"].includes(message.role) && typeof message.content === "string")) {
       return refused("invalid_input");
     }
+    const dispatchContext = parseAssistantWakeDispatchContext(input.dispatchContext, input.sessionId, new Date(input.now).toISOString());
+    if (input.dispatchContext !== undefined && !dispatchContext) return refused("invalid_input");
     // Capture only text and completeness metadata, never attachments or replay data.
-    const data = { ...input, messages: input.messages.map(({ role, content, status, displayTruncated }) =>
+    const data = { ...input, dispatchContext, messages: input.messages.map(({ role, content, status, displayTruncated }) =>
       ({ role, content, status, displayTruncated })) };
     const now = new Date(data.now).toISOString();
     const selected = await deps.resolveCurrent(data.sessionId);
@@ -85,6 +88,7 @@ export function createAssistantWakeRuntime(deps: AssistantWakeRuntimeDependencie
     if (!current()) return refused("aborted");
     const result = await generateAssistantWake(sidecar, binding, {
       sessionId: data.sessionId, wakePrompt: data.prompt, now, messages,
+      ...(dispatchContext ? { dispatchContext } : {}),
       instructions: persona, ...(Object.keys(readData).length ? { readData } : {}),
     }, signal);
     return current() ? result : { ...result, text: null, error: "aborted" };

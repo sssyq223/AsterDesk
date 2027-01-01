@@ -20639,6 +20639,36 @@ passing these tests does not certify semantic extraction or sending.
   Expand/collapse the native details by pointer and keyboard, without a provider
   call. Legacy failures without details must not invent a historical cause.
   Fixtures verify contracts, not the unknown cause of a prior real-provider error.
+- **Final-JSON phase contract**: Through real Completions and Responses HTTP
+  adapters and a local contract fixture, read both snapshots in one batch and
+  separately, then finalize with a JSON reply or JSON null. Assert trusted
+  per-request remaining-read counts of 2/1/0, explicit JSON examples, no snapshot
+  text promoted to system instructions, and `tool_choice: "none"` after both
+  reads. Preserve declarations, complete call/result pairs and opaque replay;
+  add neither owner turns nor requests. Allow a valid earlier final decision.
+  Ignore the phase instructions in negative fixtures: bare prose, fenced JSON
+  and a bare null still fail strictly without repair/retry/publication; tools
+  returned despite `none` still meet the original budget/permission guards.
+  Verify input admission includes the tail, cancellation/accounting are stable,
+  and phase tails do not accumulate or persist. Fixtures verify request
+  contracts, not model compliance or the unknown original malformed text.
+- **Resume and instruction scope**: Through the real controller, Main runtime
+  port and Runtime HTTP adapter, pause, add a trusted owner message with an
+  unresolved activity, an explicit next-check follow-up preference, conditional
+  pause text and "only reply received". Neither automatic nor confirmed manual
+  checks may start while paused. Native resume rearms without immediate dispatch;
+  a later admitted check carries detached `dispatchContext: { state, trigger }`.
+  Validate session/time, exact bounded fields and active state at both boundaries;
+  missing legacy state is unavailable, invalid present state makes zero requests.
+  Assert every read continuation retains state and scope without promoting
+  historical/tool text, accumulating tails or increasing the request budget.
+  Empty task/reminder reads do not erase the conversation-only activity. A local
+  protocol fixture returns a grounded question, yielding one `assistant-wake:`
+  publication; after new owner completion/cancellation it returns JSON null with
+  no added bubble. Pause or new owner input during a held response suppresses
+  late publication. Fixtures verify wiring and request contracts, not real-model
+  interpretation. Cover automatic/manual state, immutable capture across awaits,
+  input-budget accounting and existing session/backend/Host publication fences.
 - **Validation diagnostics**: After two real adapter reads, contrast valid JSON
   with a `length` finish against a `stop` finish with incomplete/fenced JSON.
   Assert distinct native validation reasons, no retry/publication, and unchanged

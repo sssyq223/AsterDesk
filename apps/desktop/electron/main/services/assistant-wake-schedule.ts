@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AssistantWakeCommand, AssistantWakeFailure, AssistantWakeSnapshot, AssistantWakeState, UiMessage } from "@asterdesk/shared";
 import { normalizeAssistantWakeFailure as safeFailure } from "@asterdesk/shared";
-import type { AssistantWakeDecisionContext } from "@asterdesk/agent-runtime";
+import type { AssistantWakeDecisionContext, AssistantWakeDispatchContext } from "@asterdesk/agent-runtime";
 import type { AssistantTask, AssistantTasks } from "./assistant-tasks";
 
 export type WakeContext = { messages: UiMessage[]; ownerSeq: number; latestOwnerSeq: number; historyRevision: string; ownerReceivedAt?: number };
-export type WakeGenerationInput = { sessionId: string; prompt: string; now: number; messages: UiMessage[] };
+export type WakeGenerationInput = { sessionId: string; prompt: string; now: number; messages: UiMessage[]; dispatchContext?: AssistantWakeDispatchContext };
 export type WakeGenerationResult = {
   text: string | null;
   error?: string;
@@ -79,6 +79,11 @@ export function parseWakeCommand(raw: unknown): AssistantWakeCommand {
   }
   if (input.kind === "wake.runNow" && Object.keys(input).length === 3 && input.confirmed === true) return { kind: "wake.runNow", expectedRevision, confirmed: true };
   throw Error("Invalid wake command fields or confirmation");
+}
+/** Shared projection for ordinary turns and isolated admitted checks; never mutates state. */
+function projectDecisionContext(sessionId: string, value: WakeState, now: number, freshOwner = false): AssistantWakeDecisionContext {
+  const clock = localClock(now, value.timeZone);
+  return { sessionId, observedAt: new Date(now).toISOString(), enabled: value.policy === "idle-v1" && value.enabled, paused: value.paused, waiting: freshOwner ? false : value.waiting, silentCount: freshOwner ? 0 : Math.min(2, value.silentCount), remainingAutomaticRuns: value.day === clock.day ? Math.max(0, 4 - value.used) : 4, timeZone: value.timeZone, pending: null };
 }
 /** Uses the controller's only queue/timer and the existing task ledger. Models
  * cannot create appointments, successors, grants, notifications or side effects. */
@@ -158,8 +163,7 @@ export function createAssistantWakeSchedule(ports: Ports) {
     const input = await ports.readWakeContext?.(sessionId);
     if (!valid()) return;
     const freshOwner = !!input && (value.ownerSessionId !== sessionId || input.ownerSeq > (value.ownerSeq ?? 0));
-    const clock = localClock(ports.now(), value.timeZone);
-    return { sessionId, observedAt: new Date(ports.now()).toISOString(), enabled: value.policy === "idle-v1" && value.enabled, paused: value.paused, waiting: freshOwner ? false : value.waiting, silentCount: freshOwner ? 0 : Math.min(2, value.silentCount), remainingAutomaticRuns: value.day === clock.day ? Math.max(0, 4 - value.used) : 4, timeZone: value.timeZone, pending: null };
+    return projectDecisionContext(sessionId, value, ports.now(), freshOwner);
   }
   async function configure(input: Omit<Extract<AssistantWakeCommand, { kind: "wake.configure" }>, "kind" | "expectedRevision">) {
     await initialize();
@@ -195,6 +199,7 @@ export function createAssistantWakeSchedule(ports: Ports) {
     reserved.used += manual ? 0 : 1; reserved.lastRunAt = now; reserved.cycleChecks = (reserved.cycleChecks ?? 0) + 1;
     reserved.lastFailure = undefined;
     reserved.reservedTaskId = taskId; reserved.revision++; plan(reserved);
+    const dispatchContext: AssistantWakeDispatchContext = { state: projectDecisionContext(id, reserved, now), trigger: manual ? "manual" : "automatic" };
     let rowCreated = false, outcome: NonNullable<AssistantWakeState["lastOutcome"]> = "interrupted";
     let failure: AssistantWakeFailure | undefined;
     try {
@@ -203,7 +208,7 @@ export function createAssistantWakeSchedule(ports: Ports) {
       await ports.tasks.createWake({ id: taskId, sourceSessionId: id, title: "Proactive chat check", prompt: IDLE_PROMPT, startAt: now }); rowCreated = true;
       await ports.tasks.updateWake(taskId, "running", "Idle check started");
       if (!valid()) return;
-      const result = await ports.generateWake({ sessionId: id, messages: context.messages.filter(m => m.status === "complete"), prompt: IDLE_PROMPT, now }, abort.signal);
+      const result = await ports.generateWake({ sessionId: id, messages: context.messages.filter(m => m.status === "complete"), prompt: IDLE_PROMPT, now, dispatchContext }, abort.signal);
       if (result) try { ports.wakeGenerated?.(id, result); } catch (error) { ports.log(error); }
       if (!valid()) return;
       const latest = await ports.readWakeContext(id); await observe(id, latest);
