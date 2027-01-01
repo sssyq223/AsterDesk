@@ -914,8 +914,15 @@ metadata ink for details and durations in both themes. Keep tool arguments, raw
 results, provider replay and internal collaboration records out of the dialog.
 These projections do not change stored transcripts, model context or permissions.
 
-The assistant panel provides Tasks, Reports, Reminders and Settings tabs with
-keyboard navigation and independent scrolling. Switching tabs preserves drafts.
+The personal assistant toolbar opens reminders and work overview in mutually
+exclusive right drawers. Wide views reserve space for the drawer while chatting.
+The settings dialog keeps navigation and actions fixed while its content scrolls.
+Role, model and permissions, environment, voice and proactive chat share this
+dialog. Opening proactive chat only reads the current session's snapshot.
+Keep paid silent checks, local hours and quotas visible. Put legacy consent and
+reminder details under collapsed rules. Show resume guidance only while paused.
+Restart confirmation separates cleared data, retained data, reset defaults and
+recovery information. Dismissing it before confirmation never starts a reset.
 A question card can clarify missing details before a task proposal. Answering
 or dismissing the card grants no authority to start work or spend money.
 

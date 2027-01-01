@@ -151,6 +151,7 @@ test("AssistantWorkOverview renders compact live trigger and expanded popover wi
     "react-i18next": { useTranslation: () => ({ t: i18n.t.bind(i18n) }) },
     "../lib/api": { api: { getSessionCollaboration: async () => ({}) } },
     "../lib/assistant-reminder-format": reminderFormat,
+    "./use-assistant-drawer": await import("../src/components/use-assistant-drawer.ts"),
     "../lib/blocking-overlay": { useBlockingOverlay() {} },
     "../lib/assistant-work-links": workLinks,
     "../lib/assistant-work-overview": overviewLib,

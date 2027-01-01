@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dock reminders and work overview beside assistant chat, with reminder creation
+  and work filters. Move proactive chat into assistant settings and separate
+  cleared and retained data in restart confirmation.
+
 - Add safe fine-grained idle-check validation diagnostics for truncated/nonfinal
   completions, JSON syntax/schema and response-envelope failures. Preserve the
   top-level error and strict output contract; expose only canonical reason enums,

@@ -103,3 +103,64 @@
     right: 12px;
   }
 }
+
+/* Only toolbar instances dock. The inline pill variants keep their anchors. */
+body:has(.assistant-top-right-bar) {
+  --assistant-drawer-width: clamp(360px, 34vw, 440px);
+}
+.assistant-top-right-bar :is(.assistant-reminder-popover, .assistant-work-overview-popover) {
+  position: fixed;
+  inset: 108px 16px 16px auto;
+  width: min(var(--assistant-drawer-width), calc(100vw - 32px));
+  max-height: none;
+  box-sizing: border-box;
+  border-radius: var(--radius-xl);
+  border-color: var(--ds-border-subtle);
+  background: var(--ds-bg-primary);
+  box-shadow: var(--ds-shadow-lg);
+}
+.assistant-top-right-bar :is(.assistant-reminder-popover-header, .assistant-work-overview-header) {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assistant-top-right-bar .assistant-reminder-popover-title { margin-inline-end: auto; }
+.assistant-top-right-bar :is(.assistant-reminder-popover-body, .assistant-work-overview-list) {
+  padding: 14px;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  overscroll-behavior: contain;
+}
+.assistant-top-right-bar :is(.assistant-reminder-popover-item, .assistant-work-overview-row) {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ds-border-subtle);
+  padding: 12px;
+  flex-shrink: 0;
+}
+.assistant-top-right-bar :is(.assistant-reminder-popover-item, .assistant-work-overview-row):hover {
+  background: var(--ds-bg-hover);
+}
+.assistant-top-right-bar .assistant-work-overview-row-actions { flex-wrap: wrap; }
+@media (min-width: 1180px) {
+  body:has(.assistant-top-right-bar [aria-expanded="true"].assistant-topbar-icon-btn) .assistant-chat-surface {
+    box-sizing: border-box;
+    padding-inline-end: calc(var(--assistant-drawer-width) + 28px);
+  }
+}
+
+.assistant-work-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 14px 0; }
+.assistant-work-filters button {
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+}
+.assistant-work-filters button:is(:hover, [aria-pressed="true"]) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}

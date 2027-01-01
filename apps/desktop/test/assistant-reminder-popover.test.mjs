@@ -57,7 +57,7 @@ test("groupRemindersForPopover buckets active and historical reminders cleanly a
   );
 });
 
-test("AssistantReminderPopover renders a dedicated reminders-only popover without task or report tabs", () => {
+test("AssistantReminderPopover renders a dedicated reminders-only popover without task or report tabs", async () => {
   const source = readFileSync(new URL("../src/components/AssistantReminderPopover.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
@@ -82,6 +82,7 @@ test("AssistantReminderPopover renders a dedicated reminders-only popover withou
       useEffect() {},
     },
     "../lib/api": { api: { assistantReminder: async () => ({}) } },
+    "./use-assistant-drawer": await import("../src/components/use-assistant-drawer.ts"),
     "../lib/blocking-overlay": { useBlockingOverlay() {} },
     "./ReminderFollowUpActions": followUpActions,
     "../lib/assistant-reminder-actions": reminderActions,

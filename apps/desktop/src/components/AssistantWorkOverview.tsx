@@ -1,3 +1,4 @@
+import { useAssistantDrawerDismiss } from "./use-assistant-drawer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, CircleHelp, Clock, Layers, LoaderCircle, MessageSquare, PauseCircle, Repeat, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -92,6 +93,7 @@ export function AssistantWorkOverview({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<"current" | "running" | "waiting" | "finished">("current");
   const [limit, setLimit] = useState(12);
   const [summaries, setSummaries] = useState<Record<string, SessionCollaborationSummary>>({});
   const [stoppingIds, setStoppingIds] = useState<Record<string, boolean>>({});
@@ -143,7 +145,7 @@ export function AssistantWorkOverview({
   }, [sessionId]);
 
   useEffect(() => {
-    if (!open) { setLimit(12); return; }
+    if (!open) { setLimit(12); setFilter("current"); return; }
     let disposed = false;
 
     const refresh = (onlyActive: boolean) => {
@@ -176,29 +178,7 @@ export function AssistantWorkOverview({
     };
   }, [open, sessionId, limit]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onPointerDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [open]);
+  useAssistantDrawerDismiss(open, variant, containerRef, triggerRef, setOpen);
 
   const visibleItems = hideFinished
     ? overview.items.filter(
@@ -208,7 +188,13 @@ export function AssistantWorkOverview({
 
   if (!alwaysShowTrigger && visibleItems.length === 0 && scheduledTasks.length === 0 && !open) return null;
 
-  const settledItems = visibleItems.filter((item) => !item.isActive);
+  const rows = filter === "finished" ? overview.items.filter(item => !item.isActive)
+    : filter === "waiting" ? visibleItems.filter(item => item.state === "waiting_permission")
+    : filter === "running" ? visibleItems.filter(item => item.isActive && item.state !== "waiting_permission")
+    : visibleItems;
+  const appointments = filter === "waiting" ? scheduledTasks.filter(task => task.state === "needs_confirmation")
+    : filter === "current" ? scheduledTasks : [];
+  const settledItems = rows.filter((item) => !item.isActive);
   const missedScheduledCount = scheduledTasks.filter((task) => task.state === "needs_confirmation").length;
   const pendingScheduledCount = scheduledTasks.length;
   const totalBadgeAlerts = overview.waitingPermission + missedScheduledCount;
@@ -341,16 +327,14 @@ export function AssistantWorkOverview({
       >
         {variant === "icon" ? (
           <>
-            {totalBadgeAlerts > 0 ? (
-              <CircleAlert size={16} aria-hidden="true" />
-            ) : (
-              <Layers size={16} aria-hidden="true" />
-            )}
+            <Layers size={16} aria-hidden="true" />
             {totalBadgeAlerts > 0 ? (
               <span className="assistant-topbar-icon-badge is-warning" aria-hidden="true">
                 {totalBadgeAlerts > 9 ? "9+" : totalBadgeAlerts}
               </span>
-            ) : overview.running > 0 || pendingScheduledCount > 0 ? (
+            ) : overview.running > 0 ? (
+              <span className="assistant-topbar-icon-badge" aria-hidden="true">{overview.running > 9 ? "9+" : overview.running}</span>
+            ) : pendingScheduledCount > 0 ? (
               <span className="assistant-topbar-icon-dot" aria-hidden="true" />
             ) : null}
           </>
@@ -377,7 +361,7 @@ export function AssistantWorkOverview({
           <header className="assistant-work-overview-header">
             <div className="assistant-work-overview-heading">
               <strong>{t("sessionCollaboration.overviewTitle")}</strong>
-              <span className="assistant-work-overview-count">{visibleItems.length + scheduledTasks.length}</span>
+              <span className="assistant-work-overview-count">{rows.length + appointments.length}</span>
             </div>
             <div className="assistant-work-overview-header-actions">
               {settledItems.length > 0 && (
@@ -421,11 +405,16 @@ export function AssistantWorkOverview({
             </p>
           )}
 
+          {variant === "icon" && <div className="assistant-work-filters">
+            {(["current", "running", "waiting", "finished"] as const).map(id =>
+              <button key={id} type="button" aria-pressed={filter === id} disabled={busyTaskId !== null || !!rescheduleId}
+                onClick={() => setFilter(id)}>{t(`assistantPreferences.${id}`)}</button>)}
+          </div>}
           <div className="assistant-work-overview-list">
-            {scheduledTasks.length > 0 && (
+            {appointments.length > 0 && (
               <div className="assistant-work-overview-scheduled-section">
-                <div className="assistant-work-overview-section-label">已预约定时派工 ({scheduledTasks.length})</div>
-                {scheduledTasks.map((task) => {
+                <div className="assistant-work-overview-section-label">已预约定时派工 ({appointments.length})</div>
+                {appointments.map((task) => {
                   const missed = task.state === "needs_confirmation";
                   const rowBusy = busyTaskId === task.id;
                   const editing = rescheduleId === task.id;
@@ -540,10 +529,10 @@ export function AssistantWorkOverview({
                 })}
               </div>
             )}
-            {visibleItems.length === 0 && scheduledTasks.length === 0 ? (
-              <p className="assistant-work-overview-empty">暂无进行中或预约的派工。</p>
+            {rows.length === 0 && appointments.length === 0 ? (
+              <p className="assistant-work-overview-empty">{t("assistantPreferences.empty")}</p>
             ) : null}
-            {visibleItems.map((item) => {
+            {rows.map((item) => {
               const stopping = Boolean(stoppingIds[item.sessionId]);
               const taskSummary = summaries[item.messageId];
               const createdMs = taskSummary?.currentTask?.messageId === item.messageId
@@ -637,7 +626,7 @@ export function AssistantWorkOverview({
                 </article>
               );
             })}
-            {!hideFinished && overview.total > limit && <button type="button" className="assistant-work-overview-link-btn"
+            {(!hideFinished || filter === "finished") && overview.total > limit && <button type="button" className="assistant-work-overview-link-btn"
               onClick={() => setLimit(value => value + 12)}>
               {t("nav.loadMoreCount", { count: Math.min(12, overview.total - limit) })}
             </button>}

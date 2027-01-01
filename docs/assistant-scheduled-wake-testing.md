@@ -22,7 +22,7 @@ separately authorized acceptance is performed.
 
 ## Concrete owner path (optional paid acceptance)
 
-1. Open the personal assistant's native idle-chat panel in a candidate you chose
+1. Open Settings -> Proactive chat from the personal assistant toolbar in a candidate you chose
    to run. Verify **Off**, a paid-model explanation, and no pending appointment.
    Opening, closing or **Refresh** makes no model call. Old natural-follow-up or
    model-scheduled-wake consent must not turn it on.

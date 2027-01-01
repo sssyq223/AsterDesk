@@ -20561,7 +20561,11 @@ passing these tests does not certify semantic extraction or sending.
 - **Status**: Source-candidate acceptance contract for program-owned idle chat,
   not a recorded test pass or packaged/live result. Earlier builds are unchanged.
   Design rationale is in the [ADR](../../adr/assistant-scheduled-wake.md).
-- **Entry**: Native personal-assistant toolbar -> idle-chat panel -> read paid
+- **Navigation**: Switch between reminders and work with mouse and keyboard.
+  Create a future reminder in an isolated fixture, filter work by status, and
+  close with Escape. Check that the chat draft survives. Verify the restart
+  warning separates cleared and retained data and cancel without mutation.
+- **Entry**: Native personal-assistant toolbar -> Settings -> Proactive chat -> read paid
   notice -> enable new `idle-v1` policy -> set idle and interval to 5 minutes ->
   send a real owner message -> leave the assistant idle during automatic hours.
   Alternatively choose **Run now...** -> **Confirm paid run** without creating an

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import zhCN from '../../../packages/i18n/src/locales/zh-CN/index.ts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -40,7 +41,7 @@ function dialogFixture() {
   let pending=new Promise((ok,fail)=>{resolve=ok;reject=fail});
   const attempt={committed:false,run(){runs++;return pending}};
   const jsx=(type,props)=>({type,props});
-  const modules={react:{useState:value=>{const i=cursor++;if(!(i in slots))slots[i]=value;return [slots[i],v=>slots[i]=v]},useRef:value=>{const i=cursor++;return slots[i]??(slots[i]={current:value})},useEffect:()=>{}},'react/jsx-runtime':{jsx,jsxs:jsx},'./CentralDialog':{CentralDialog:'modal'},'./ui':{Button:'button'},'../lib/blocking-overlay':{useBlockingOverlay(){}},'../lib/assistant-restart':{createAssistantRestartAttempt:()=>attempt},'./assistant-persona.css':{}};
+  const modules={'react-i18next':{useTranslation:()=>({t:key=>zhCN.assistantRestart[key.split('.')[1]]})},react:{useState:value=>{const i=cursor++;if(!(i in slots))slots[i]=value;return [slots[i],v=>slots[i]=v]},useRef:value=>{const i=cursor++;return slots[i]??(slots[i]={current:value})},useEffect:()=>{}},'react/jsx-runtime':{jsx,jsxs:jsx},'./CentralDialog':{CentralDialog:'modal'},'./ui':{Button:'button'},'../lib/blocking-overlay':{useBlockingOverlay(){}},'../lib/assistant-restart':{createAssistantRestartAttempt:()=>attempt},'./assistant-persona.css':{}};
   const {AssistantRestartDialog}=compile(read('../src/components/AssistantRestartDialog.tsx'),modules);
   const props={onClose(){closed++},beginOperation(){if(locked)return false;locked=true;return true},endOperation(){locked=false;ended++},onRestarted(id){selected=id}};
   const render=()=>{cursor=0;return AssistantRestartDialog(props)};
@@ -51,6 +52,10 @@ function dialogFixture() {
 function text(node){if(typeof node==='string')return node;if(Array.isArray(node))return node.map(text).join('');return node?.props?text(node.props.children):''}
 test('confirmation distinguishes cleared and preserved data and performs nothing on open/cancel',()=>{
   const f=dialogFixture();assert.equal(f.section().props.role,'alertdialog');
+  const scope=f.section().props.children[1].props.children.find(child=>child.props.className==='assistant-restart-scope');
+  const [removed,kept]=scope.props.children;
+  assert.match(text(removed),/聊天记录/);assert.doesNotMatch(text(removed),/项目文件/);
+  assert.match(text(kept),/项目文件/);assert.doesNotMatch(text(kept),/聊天记录/);
   const content=text(f.section());for(const expected of ['不是重启应用','将清除','聊天记录','任务台账','角色','时间感知','模型与权限','关联索引','将保留','项目文件','项目登记','普通工作会话','每日记忆与长期记忆','每次询问'])assert.ok(content.includes(expected),expected);
   assert.equal(f.runs,0);f.buttons()[0].props.onClick();assert.equal(f.closed,1);assert.equal(f.runs,0);
 });

@@ -6,18 +6,20 @@ import { initReactI18next } from "react-i18next";
 import { catalogs } from "../../../../packages/i18n/src/index.ts";
 import { IPC } from "../../../../packages/shared/src/protocol.ts";
 import { ASSISTANT_WAKE_FAILURE_REASONS } from "../../../../packages/shared/src/assistant-wake-failure.ts";
-import { AssistantWakePanel } from "../../src/components/AssistantWakePanel.tsx";
+import { AssistantTopRightBar } from "../../src/components/AssistantTopRightBar.tsx";
+import { AssistantPersonaDialog } from "../../src/components/AssistantPersonaDialog.tsx";
 import "../../src/styles/tokens.css";
 import "../../src/components/assistant-top-right-bar.css";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const checks = [], calls = [];
 const check = (condition, message) => checks.push({ pass: Boolean(condition), message });
-const root = createRoot(document.getElementById("root"));
+let renderError;
+const root = createRoot(document.getElementById("root"), { onUncaughtError: error => { renderError = error; } });
 const tick = async () => { await act(async () => {}); };
 const button = label => [...document.querySelectorAll("button")].find(node => node.textContent.trim() === label);
 const trigger = () => document.querySelector("button[aria-haspopup=dialog]");
-const dialog = () => document.querySelector("[role=dialog]");
+const dialog = () => document.querySelector(".assistant-wake-panel");
 const text = () => dialog()?.textContent ?? "";
 const failureRegion = () => {
   const control = button(i18next.t("assistantWake.failureDetails"));
@@ -40,7 +42,17 @@ const clone = value => structuredClone(value);
 const now = Date.parse("2027-01-01T10:00:00Z");
 let state = { sessionId: "assistant", state: { enabled: false, paused: false, waiting: false, silentCount: 0, revision: 2, day: "2027-01-01", timeZone: "UTC", used: 0 }, pending: null };
 let deferNext = false, release, failKind, failReload = false;
-window.piDesktop = { platform: "win32", async invoke(channel, input) {
+const reminderCalls = [];
+window.piDesktop = { platform: "win32", on: () => () => {}, async invoke(channel, input) {
+  if (channel === IPC.invoke.assistantReminder) {
+    reminderCalls.push(structuredClone(input));
+    return { ok: true, data: { ok: true } };
+  }
+  if (channel === IPC.invoke.settingsGet) return { ok: true, data: {} };
+  if (channel === IPC.invoke.assistantSnapshot) return { ok: true, data: { primarySessionId: "assistant", sessions: [{ sessionId: "assistant" }], tasks: [], reminders: [] } };
+  if (channel === IPC.invoke.assistantOpen) return { ok: true, data: { sessionId: "assistant" } };
+  if (channel === IPC.invoke.sessionGet) return { ok: true, data: { session: { id: "assistant", permissionMode: "ask" } } };
+  if (channel === IPC.invoke.providersList) return { ok: true, data: { providers: [] } };
   if (channel !== IPC.invoke.assistantWake) throw Error("Unexpected IPC " + channel);
   calls.push({ channel, ...clone(input) });
   if (deferNext) { deferNext = false; return new Promise(resolve => { release = resolve; }); }
@@ -65,32 +77,88 @@ window.piDesktop = { platform: "win32", async invoke(channel, input) {
   } else if (input.kind !== "wake.snapshot") throw Error("Unexpected wake request");
   return { ok: true, data: clone(state) };
 } };
+function Settings({ sessionId }) {
+  const [open, setOpen] = React.useState(false);
+  return <><button aria-haspopup="dialog" onClick={() => setOpen(true)}>Settings</button>
+    {open && <AssistantPersonaDialog sessionId={sessionId} onClose={() => setOpen(false)} />}</>;
+}
+const enter = async () => {
+  trigger().focus();
+  await click(trigger());
+  if (renderError) throw renderError;
+  const role = document.querySelector("#assistant-tab-role");
+  const height = document.querySelector("[role=dialog]").clientHeight;
+  const picker = document.querySelector(".assistant-settings-picker");
+  if (picker.getClientRects().length) {
+    picker.focus();
+    await act(async () => { picker.value = "wake"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  } else {
+    role.focus(); key("End"); await tick();
+  }
+  check((document.activeElement.id === "assistant-tab-wake" || document.activeElement.matches(".assistant-settings-picker")) && document.querySelector("[role=dialog]").clientHeight === height,
+    "selector navigates to proactive chat without resizing settings");
+};
 const render = async (sessionId = "assistant", strict = false) => {
-  flushSync(() => root.render(strict ? <React.StrictMode><AssistantWakePanel sessionId={sessionId} /></React.StrictMode> : <AssistantWakePanel sessionId={sessionId} />));
+  flushSync(() => root.render(strict ? <React.StrictMode><Settings sessionId={sessionId} /></React.StrictMode> : <Settings sessionId={sessionId} />));
   await tick();
 };
 
 (async () => {
   await i18next.use(initReactI18next).init({ lng: "en", fallbackLng: "en", initImmediate: false,
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) => [locale, { translation: catalog }])) });
+  flushSync(() => root.render(<AssistantTopRightBar sessionId="assistant" />));
+  await tick();
+  if (renderError) throw renderError;
+  const tools = [...document.querySelectorAll(".assistant-topbar-icon-btn")];
+  check(tools.length === 3, "reminders, work and settings are the only quick tools");
+  await click(tools[0]);
+  const drawer = document.querySelector(".assistant-reminder-popover");
+  check(drawer && drawer.getBoundingClientRect().right <= innerWidth, "reminder drawer fits the viewport");
+  await click(button("Create reminder"));
+  const field = drawer.querySelector("input");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "Review");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(button("Create reminder"));
+  check(reminderCalls.length === 1 && reminderCalls[0].action === "create" && reminderCalls[0].text === "Review" &&
+    reminderCalls[0].requestId && Date.parse(reminderCalls[0].dueAt) > Date.now(), "drawer creates one future reminder with request identity");
+  await click(tools[1]);
+  check(!drawer.isConnected && document.querySelector(".assistant-work-overview-popover"), "opening work closes reminders");
+  await click(button("Needs approval"));
+  check(button("Needs approval").getAttribute("aria-pressed") === "true" && button("Current").getAttribute("aria-pressed") === "false",
+    "work filter changes without dispatching a task");
+  await click(document.querySelector(".assistant-work-overview-close"));
+  check(document.activeElement === tools[1], "closing work returns focus to the toolbar");
+  await click(tools[2]);
+  await click(document.querySelector(".assistant-style-pill"));
+  check(document.querySelector(".assistant-style-example")?.textContent.includes("Example"), "role selection previews the reply locally");
+  await click(document.querySelector("#assistant-tab-model"));
+  await click(document.querySelector("#assistant-tab-role"));
+  check(document.querySelector(".assistant-style-pill").getAttribute("aria-pressed") === "true", "role draft survives tab switching");
   await render();
-  check(trigger().getAttribute("aria-label") === "Proactive chat", "toolbar has a translated proactive-chat label");
+
   check(calls.length === 0, "closed panel makes no API requests");
-  deferNext = true; trigger().focus(); await click(trigger());
-  check(dialog() && document.activeElement === dialog(), "opening focuses the modal");
+  deferNext = true; trigger().focus(); await enter();
+  check(dialog() && document.querySelector("#assistant-tab-wake").textContent === "Proactive chat", "opening keeps focus on translated tab");
   check(text().includes("Loading…") && !button("Enable paid automatic checks"), "loading offers no guessed consent");
   await act(async () => { release({ ok: true, data: clone(state) }); });
   check(text().includes("Off") && button("Run now…").disabled, "fresh consent is off and manual model use is disabled");
-  check(text().includes("old wake appointments"), "retired appointment consent is explicitly independent");
+  const rules = dialog().querySelector("details");
+  check(!rules.open && !text().includes("Starting a new chat does not resume") &&
+    dialog().innerText.includes("may incur provider charges") && dialog().innerText.includes("08:00–22:00"),
+    "inactive chat keeps costs and hours visible without pause instructions");
+  await click(rules.querySelector("summary"));
+  check(rules.open && dialog().innerText.includes("old wake appointments"), "retired appointment consent is explicitly independent");
   check(text().includes("may incur provider charges") && text().includes("remain silent"), "paid automatic silence is disclosed before opt-in");
   check(text().includes("2 checks per silence cycle") && text().includes("4 automatic checks per day") && text().includes("08:00–22:00"), "fixed cycle, daily and local-hour limits are visible");
   check(text().includes("not guaranteed") && text().includes("Existing reminders remain independent"), "no exact itinerary guarantee and independent reminders are explained");
   check(inputs().length === 2 && inputs()[0].value === "45" && inputs()[1].value === "120", "legacy optional timing fields use 45 and 120 minute defaults");
   check(button("Save settings").disabled && text().includes("No checks recorded yet"), "clean settings and empty history are explicit");
   check(inputs().every(node => node.labels.length === 1 && node.getAttribute("aria-describedby")), "both timing inputs have labels and associated constraints");
-  const first = dialog().querySelector("button"), lastInput = inputs()[1];
-  first.focus(); key("Tab", true); check(document.activeElement === lastInput, "Shift+Tab includes the last input when later controls are disabled");
-  key("Tab"); check(document.activeElement === first, "Tab wraps from an input to the first control");
+  const first = document.activeElement, lastControl = document.querySelector(".assistant-persona-actions button:not([hidden])");
+  first.focus(); key("Tab", true); check(document.activeElement === lastControl, "Shift+Tab wraps to settings close");
+  key("Tab"); check(document.activeElement === first, "Tab wraps to the selected settings tab");
   const beforeEdit = calls.length;
   await edit(0, "60"); await edit(1, "180");
   check(calls.length === beforeEdit && !button("Save settings").disabled, "editing timings never autosaves or enables paid checks");
@@ -113,13 +181,14 @@ const render = async (sessionId = "assistant", strict = false) => {
   await click(button("Enable paid automatic checks"));
   check(calls.at(-1).kind === "wake.configure" && calls.at(-1).enabled === true && calls.at(-1).policy === "idle-v1" && calls.at(-1).expectedRevision === enableRevision, "explicit enable sends fresh idle-v1 consent with CAS");
   check(button("Disable proactive chat") && !button("Run now…").disabled && state.pending === null, "manual check needs no appointment when eligible");
-  check(text().includes("Expected next check:") && text().includes("Checks this silence cycle: 0 / 2"), "next opportunity and cycle usage replace appointment display");
-  check(text().includes("Automatic checks used: 0 / 4") && text().includes("2027-01-01") && text().includes("UTC"), "authoritative daily usage and zone are visible");
-  check(text().includes("Starting a new chat does not resume"), "manual-pause persistence is explained");
+  check(text().includes("Expected next check:") && text().includes("This cycle 0 / 2"), "next opportunity and cycle usage replace appointment display");
+  check(text().includes("Today 0 / 4") && text().includes("2027-01-01") && text().includes("UTC"), "authoritative daily usage and zone are visible");
+
   const beforeRefresh = calls.length; await click(button("Refresh"));
   check(calls.length === beforeRefresh + 1 && calls.at(-1).kind === "wake.snapshot", "refresh reads only a snapshot");
   const pauseRevision = state.state.revision; await click(button("Pause proactive chat"));
   check(calls.at(-1).paused === true && calls.at(-1).expectedRevision === pauseRevision && calls.at(-1).enabled === undefined, "pause is explicit and revisioned");
+  check(text().includes("Starting a new chat does not resume"), "manual-pause persistence is explained");
   check(text().includes("Manually paused") && button("Run now…").disabled, "paused state disables manual checks");
   await click(button("Resume proactive chat"));
   check(calls.at(-1).paused === false && calls.at(-1).policy === undefined && state.pending === null, "resume cannot reauthorize or resurrect old appointments");
@@ -167,7 +236,7 @@ const render = async (sessionId = "assistant", strict = false) => {
   }
   delete state.status;
   state.state.cycleChecks = 2; await click(button("Refresh"));
-  check(button("Run now…").disabled && text().includes("Checks this silence cycle: 2 / 2"), "cycle exhaustion blocks manual checks even without optional status");
+  check(button("Run now…").disabled && text().includes("This cycle 2 / 2"), "cycle exhaustion blocks manual checks even without optional status");
   state.state.cycleChecks = 1;
   for (const outcome of ["sent", "silent", "skipped", "failed", "interrupted"]) {
     state.state.lastOutcome = outcome; state.state.lastOutcomeAt = now; await click(button("Refresh"));
@@ -219,7 +288,7 @@ const render = async (sessionId = "assistant", strict = false) => {
   check(calls.length === beforeDiagnosticCollapse && failureRegion().hidden && !failureRegion().textContent, "collapse removes reason and metadata without any request");
   key("Escape"); await tick();
   const beforeDiagnosticReopen = calls.length;
-  await click(trigger());
+  await enter();
   check(calls.length === beforeDiagnosticReopen + 1 && calls.at(-1).kind === "wake.snapshot" && button("Failure details").getAttribute("aria-expanded") === "false", "reopening persisted diagnostics reads only a snapshot and resets expansion");
   await click(button("Failure details"));
   check(detailValues().Reason === ASSISTANT_WAKE_FAILURE_REASONS.decision_text_missing && detailValues()["Text characters"] === "0", "reopened diagnostics preserve the authoritative failure and zero count");
@@ -289,7 +358,7 @@ const render = async (sessionId = "assistant", strict = false) => {
   const closedCount = calls.length;
   await act(async () => { onCloseRelease({ ok: true, data: { ...clone(state), state: { ...state.state, idleMinutes: 111 } } }); });
   check(!dialog() && calls.length === closedCount, "unmounted response has no UI or follow-on requests");
-  await click(trigger());
+  await enter();
   check(inputs()[0].value === "720" && calls.at(-1).kind === "wake.snapshot", "reopen reads fresh state without model use");
   deferNext = true; await click(button("Refresh")); const oldRelease = release;
   const oldState = clone(state); oldState.state.lastOutcome = "failed"; oldState.state.lastFailure = { ...invalidResponse, message: "PREVIOUS SESSION DIAGNOSTIC" };
@@ -306,21 +375,22 @@ const render = async (sessionId = "assistant", strict = false) => {
   i18next.addResource("en", "translation", "assistantWake.scope", scope + " x".repeat(6000));
   await click(button("Refresh"));
   check(innerWidth <= 520, "test uses a narrow viewport");
-  const bounds = dialog().getBoundingClientRect(), body = document.querySelector(".assistant-wake-body");
+  if (!dialog().querySelector("details").open) await click(dialog().querySelector("summary"));
+  const body = document.querySelector(".assistant-settings-body"), bounds = body.getBoundingClientRect();
   check(bounds.left >= 0 && bounds.right <= innerWidth && dialog().scrollWidth <= dialog().clientWidth + 1, "long content and timing fields stay inside narrow dialog width");
   body.scrollTop = body.scrollHeight; button("Run now…").focus();
   const runBounds = button("Run now…").getBoundingClientRect();
   check(body.scrollHeight > body.clientHeight && runBounds.bottom <= bounds.bottom + 1 && runBounds.top >= bounds.top, "long content scrolls to reachable manual controls");
-  const last = button("Run now…"); last.focus(); key("Tab");
-  check(document.activeElement === dialog().querySelector("button"), "Tab wraps from manual control after adding form inputs");
+  document.querySelector(".assistant-persona-actions button:not([hidden])").focus(); key("Tab");
+  check((document.activeElement.id === "assistant-tab-wake" || document.activeElement.matches(".assistant-settings-picker")), "Tab wraps from manual control after adding form inputs");
   i18next.addResource("en", "translation", "assistantWake.scope", scope);
   for (const locale of ["en", "zh-CN", "de", "es", "fr", "ko", "tr", "zh-TW"]) {
     await act(async () => { await i18next.changeLanguage(locale); });
-    check(!text().includes("assistantWake.") && trigger().getAttribute("aria-label") === i18next.t("assistantWake.title"), `${locale} uses catalog-backed copy without raw keys`);
+    check(!text().includes("assistantWake.") && document.querySelector("#assistant-tab-wake").textContent === i18next.t("assistantWake.title"), `${locale} uses catalog-backed copy without raw keys`);
   }
   await act(async () => { await i18next.changeLanguage("zh-CN"); });
-  check(text().includes("默认关闭") && text().includes("模型服务商费用") && trigger().getAttribute("aria-label") === "主动搭话", "Simplified Chinese localizes independent paid idle consent");
-  await render("next-session", true); await click(trigger());
+  check(text().includes("默认关闭") && text().includes("可能产生费用") && document.querySelector("#assistant-tab-wake").textContent === "主动搭话", "Simplified Chinese localizes independent paid idle consent");
+  await render("next-session", true); await enter();
   check(dialog() && inputs()[0].value === "90", "StrictMode effect replay still accepts the current snapshot");
   key("Escape"); await tick();
   check(!dialog() && document.activeElement === trigger(), "StrictMode close restores focus");

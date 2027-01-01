@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { MessageCircle, RefreshCw, X } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AssistantWakeCommand, AssistantWakeFailure, AssistantWakeSnapshot } from "@asterdesk/shared";
 import { normalizeAssistantWakeFailure } from "@asterdesk/shared";
 import { api } from "../lib/api";
-import { useBlockingOverlay } from "../lib/blocking-overlay";
-import { CentralDialog } from "./CentralDialog";
 import { Button } from "./ui";
 import "./assistant-wake-panel.css";
 
@@ -40,26 +38,8 @@ function FailureDetails({ failure }: { failure: AssistantWakeFailure }) {
 
 /** Opening this panel reads state only; consent and model use are separate actions. */
 export function AssistantWakePanel({ sessionId }: { sessionId: string }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return <>
-    <button ref={trigger} type="button" className="assistant-topbar-icon-btn"
-      aria-label={t(`${ns}.title`)} title={t(`${ns}.title`)}
-      aria-haspopup="dialog" aria-expanded={open} data-open={open} onClick={() => setOpen(true)}>
-      <MessageCircle size={16} aria-hidden="true" />
-    </button>
-    {open && <WakeDialog key={sessionId} sessionId={sessionId} onClose={() => setOpen(false)}
-      restoreFocus={() => trigger.current?.focus()} />}
-  </>;
-}
-
-function WakeDialog({ sessionId, onClose, restoreFocus }: {
-  sessionId: string; onClose: () => void; restoreFocus: () => void;
-}) {
   const { t, i18n } = useTranslation();
-  useBlockingOverlay();
-  const headingId = useId(), helpId = useId(), runHelpId = useId();
+  const helpId = useId(), runHelpId = useId();
   const idleId = useId(), intervalId = useId(), settingsHelpId = useId(), settingsErrorId = useId();
   const dialog = useRef<HTMLElement>(null);
   const cancelConfirmation = useRef<HTMLButtonElement>(null);
@@ -67,8 +47,6 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
   const wasConfirming = useRef(false);
   const generation = useRef(0);
   const locked = useRef(false);
-  const restore = useRef(restoreFocus);
-  restore.current = restoreFocus;
   const [snapshot, setSnapshot] = useState<AssistantWakeSnapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -81,8 +59,7 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
   useLayoutEffect(() => {
     generation.current++;
     locked.current = false;
-    dialog.current?.focus();
-    return () => { generation.current++; restore.current(); };
+    return () => { generation.current++; };
   }, []);
   useLayoutEffect(() => {
     if (confirmRun) cancelConfirmation.current?.focus();
@@ -162,33 +139,18 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
   const canRun = Boolean(enabled && !busy && !["paused", "waiting", "exhausted", "busy", "no_owner", "disabled"].includes(status));
   const dirty = idleMinutes !== String(state?.idleMinutes ?? 45) || intervalMinutes !== String(state?.intervalMinutes ?? 120);
   const dismissConfirmation = () => { setConfirmRun(false); runButton.current?.focus(); };
-  const close = () => { if (confirmRun) dismissConfirmation(); else onClose(); };
-
-  return <CentralDialog onClose={close}>
-    <section ref={dialog} className="dialog assistant-wake-panel" role="dialog" aria-modal="true"
-      aria-labelledby={headingId} aria-describedby={helpId} tabIndex={-1}
+  return (
+    <section ref={dialog} className="assistant-wake-panel" aria-describedby={helpId} tabIndex={-1}
       onKeyDown={event => {
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
-        if (event.key === "Tab") {
-          const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? [])
-            .filter(node => node.tabIndex !== -1 && !node.closest("[hidden]"));
-          const first = controls[0], last = controls.at(-1);
-          if (!first || !last) { event.preventDefault(); return; }
-          if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) {
-            event.preventDefault(); last.focus();
-          } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) {
-            event.preventDefault(); first.focus();
-          }
+        if (confirmRun && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissConfirmation();
         }
       }}>
-      <header className="assistant-wake-header">
-        <h2 id={headingId}>{t(`${ns}.${confirmRun ? "confirmTitle" : "title"}`)}</h2>
-        <Button type="button" variant="ghost" aria-label={t(`${ns}.close`)} onClick={onClose}>
-          <X size={18} aria-hidden="true" />
-        </Button>
-      </header>
       <div className="assistant-wake-body" aria-busy={busy}>
         {confirmRun ? <>
+          <h3>{t(`${ns}.confirmTitle`)}</h3>
           <p id={helpId}>{t(`${ns}.confirmCost`)}</p>
           <p>{t(`${ns}.confirmRules`)}</p>
           <div className="assistant-wake-actions">
@@ -202,12 +164,6 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
             }}>{t(`${ns}.confirmRun`)}</Button>
           </div>
         </> : <>
-          <div id={helpId} className="assistant-wake-help">
-            <p>{t(`${ns}.scope`)}</p>
-            <p>{t(`${ns}.cost`)}</p>
-            <p>{t(`${ns}.limits`)}</p>
-            <p>{t(`${ns}.reminders`)}</p>
-          </div>
           <div className="assistant-wake-controls">
             <strong role="status">{t(`${ns}.${busy ? "loading" : !state ? "unavailable" : "statuses." + status}`)}</strong>
             <Button type="button" variant="ghost" disabled={busy} onClick={() => void request({ kind: "wake.snapshot" })}>
@@ -218,7 +174,25 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
             <p>{t(`${ns}.${error}`)}</p>
             <Button type="button" disabled={busy} onClick={() => void request({ kind: "wake.snapshot" })}>{t(`${ns}.retry`)}</Button>
           </div>}
+          <div id={helpId} className="assistant-wake-help">
+            <p>{t(`${ns}.cost`)}</p>
+            <details className="assistant-preferences">
+              <summary>{t("assistantPreferences.rules")} <span>{t("assistantPreferences.hours")}</span></summary>
+              <p>{t(`${ns}.scope`)}</p>
+              <p>{t(`${ns}.limits`)}</p>
+              <p>{t(`${ns}.reminders`)}</p>
+              {state && <p>{state.day} · {state.timeZone}</p>}
+            </details>
+          </div>
           {snapshot && state && <>
+            <div className="assistant-wake-meters">
+              <label>{t(`${ns}.cycleChecks`, { count: state.cycleChecks ?? 0 })}
+                <progress max={2} value={state.cycleChecks ?? 0} />
+              </label>
+              <label>{t(`${ns}.budget`, { used: state.used })}
+                <progress max={4} value={state.used} />
+              </label>
+            </div>
             <div className="assistant-wake-actions">
               <Button type="button" variant={enabled ? "secondary" : "primary"} disabled={busy}
                 onClick={() => void request({ kind: "wake.configure", expectedRevision: state.revision,
@@ -230,7 +204,7 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
                 {t(`${ns}.${state.paused ? "resume" : "pause"}`)}
               </Button>}
             </div>
-            <p className="assistant-wake-help">{t(`${ns}.pauseHelp`)}</p>
+            {enabled && state.paused && <p className="assistant-wake-help">{t(`${ns}.pauseHelp`)}</p>}
             {state.waiting && <p className="assistant-wake-notice">{t(`${ns}.waitingHelp`)}</p>}
             <form className="assistant-wake-settings" noValidate onSubmit={event => {
               event.preventDefault();
@@ -260,24 +234,22 @@ function WakeDialog({ sessionId, onClose, restoreFocus }: {
               {saved && <p role="status" className="assistant-wake-help">{t(`${ns}.saved`)}</p>}
             </form>
             <div className="assistant-wake-budget">
-              <p>{t(`${ns}.cycleChecks`, { count: state.cycleChecks ?? 0 })}</p>
-              <p>{t(`${ns}.budget`, { used: state.used, day: state.day, zone: state.timeZone })}</p>
               <p>{state.lastOutcome ? t(`${ns}.lastOutcome`, { outcome: t(`${ns}.outcomes.${state.lastOutcome}`) }) : t(`${ns}.noOutcome`)}</p>
               {state.lastOutcomeAt !== undefined && <p>{t(`${ns}.lastOutcomeTime`, { time: formatTime(state.lastOutcomeAt) })}</p>}
             </div>
             {state.lastOutcome === "failed" && failure && <FailureDetails
               key={JSON.stringify([state.lastOutcomeAt, failure])} failure={failure} />}
-            <section className="assistant-wake-next" aria-label={t(`${ns}.next`)}>
+            {status === "scheduled" && <section className="assistant-wake-next" aria-label={t(`${ns}.next`)}>
               <h3>{t(`${ns}.next`)}</h3>
-              <p>{status === "scheduled" && state.nextCheckAt !== undefined
+              <p>{state.nextCheckAt !== undefined
                 ? t(`${ns}.nextTime`, { time: formatTime(state.nextCheckAt) }) : t(`${ns}.statuses.${status}`)}</p>
-            </section>
-            <p id={runHelpId} className="assistant-wake-help">{t(`${ns}.runHelp`)}</p>
+            </section>}
+            <p id={runHelpId} hidden={!canRun} className="assistant-wake-help">{t(`${ns}.runHelp`)}</p>
             <Button ref={runButton} type="button" variant="secondary" disabled={!canRun} aria-describedby={runHelpId}
               onClick={() => setConfirmRun(true)}>{t(`${ns}.runNow`)}</Button>
           </>}
         </>}
       </div>
     </section>
-  </CentralDialog>;
+  );
 }

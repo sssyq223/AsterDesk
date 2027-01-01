@@ -1,5 +1,6 @@
+import { useAssistantDrawerDismiss } from "./use-assistant-drawer";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat } from "lucide-react";
+import { AlarmClock, Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat, X } from "lucide-react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useTranslation } from "react-i18next";
@@ -181,6 +182,7 @@ export function AssistantReminderPopover({
   const [open, setOpen] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [filter, setFilter] = useState<ReminderPopoverFilter>("all");
+  const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<AssistantReminder>();
   const [text, setText] = useState("");
   const [dueAt, setDueAt] = useState("");
@@ -200,6 +202,14 @@ export function AssistantReminderPopover({
   const activeCount = useMemo(() => reminders.filter(isActiveReminder).length, [reminders]);
   const { t, i18n } = useTranslation();
   const hasFailedReminder = useMemo(() => reminders.some(r => r.state === "failed"), [reminders]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (variant !== "icon" || !activeCount) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [variant, activeCount]);
+  const dueSoon = reminders.some(row => isActiveReminder(row) && row.dueAt <= now + 30 * 60_000);
   const goals = useMemo(() => reminderGoals(reminders), [reminders]);
   const inGoals = showGoals && goals.size > 0;
   const groups = useMemo(() => inGoals
@@ -208,6 +218,7 @@ export function AssistantReminderPopover({
   const editingPayloadLocked = editing?.deliveryStartedAt !== undefined;
 
   const resetEdit = () => {
+    setCreating(false);
     setEditing(undefined);
     setText("");
     setDueAt("");
@@ -217,29 +228,7 @@ export function AssistantReminderPopover({
     requestId.current = crypto.randomUUID();
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onPointerDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [open]);
+  useAssistantDrawerDismiss(open, variant, containerRef, triggerRef, setOpen);
 
   if (!alwaysShowTrigger && activeCount === 0 && !open) return null;
 
@@ -293,7 +282,17 @@ export function AssistantReminderPopover({
     setError("");
   }
 
-  function submitEdit() {
+  function submitReminder() {
+    if (creating && enabled && text.trim()) {
+      const time = Date.parse(dueAt);
+      if (!Number.isFinite(time) || time <= Date.now()) {
+        setError(t("reminderEditor.invalidTime"));
+        return;
+      }
+      const recurrence = buildRecurrence();
+      void run({ action: "create", text: text.trim(), dueAt: new Date(time).toISOString(), ...(recurrence ? { recurrence } : {}) });
+      return;
+    }
     if (!editing) return;
     const time = new Date(dueAt).getTime();
     if (!Number.isFinite(time)) {
@@ -317,6 +316,89 @@ export function AssistantReminderPopover({
     }
   }
 
+  const editor = open && (creating || editing) && (
+    <fieldset disabled={busy} className="assistant-reminder-popover-edit">
+      {editing && series.policyFor(editing)?.enabled && <p className="assistant-hint">{t("reminderSeries.reset")}</p>}
+      {editingPayloadLocked && <p className="assistant-hint">{t("assistantPanel.reminderPayloadLockedHint")}</p>}
+      <label className="assistant-reminder-popover-field">
+        <span>{t("reminderEditor.text")}</span>
+        <input
+          aria-label={t("reminderEditor.text")}
+          maxLength={2000}
+          readOnly={editingPayloadLocked}
+          value={text}
+          onChange={e => {
+            setText(e.target.value);
+            requestId.current = crypto.randomUUID();
+          }}
+        />
+      </label>
+      <label className="assistant-reminder-popover-field">
+        <span>{t("reminderEditor.time")}</span>
+        <input
+          aria-label={t("reminderEditor.time")}
+          type="datetime-local"
+          step="1"
+          value={dueAt}
+          onChange={e => {
+            setDueAt(e.target.value);
+            requestId.current = crypto.randomUUID();
+          }}
+        />
+      </label>
+      {!editing?.reportTarget && (
+        <label className="assistant-reminder-popover-field">
+          <span>{t("reminderEditor.repeat")}</span>
+          <select
+            aria-label={t("reminderEditor.repeat")}
+            disabled={editingPayloadLocked}
+            value={frequency}
+            onChange={e => {
+              setFrequency(e.target.value as "" | AssistantReminderFrequency);
+              if (e.target.value !== "weekly") setWeekdays([]);
+              requestId.current = crypto.randomUUID();
+            }}
+          >
+            <option value="">{t("reminderEditor.once")}</option>
+            <option value="daily">{t("reminderEditor.daily")}</option>
+            <option value="weekly">{t("reminderEditor.weekly")}</option>
+            <option value="monthly">{t("reminderEditor.monthly")}</option>
+          </select>
+        </label>
+      )}
+      {!editing?.reportTarget && frequency === "weekly" && (
+        <div className="assistant-reminder-popover-field" role="group" aria-label={t("reminderEditor.weekdays")}>
+          <span>{t("reminderEditor.weekdays")}</span>
+          <div className="assistant-reminder-popover-weekdays">
+            {REMINDER_WEEKDAY_NAMES.map((_, idx) => {
+              const day = idx + 1;
+              const checked = weekdays.includes(day);
+              return (
+                <label key={day} className="assistant-reminder-popover-weekday">
+                  <input type="checkbox" disabled={editingPayloadLocked} checked={checked} onChange={() => toggleWeekday(day)} />
+                  {new Date(2024, 0, day).toLocaleDateString(i18n?.language, { weekday: "short" })}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <div className="assistant-reminder-popover-edit-actions">
+        <button
+          type="button"
+          className="assistant-reminder-popover-btn is-primary"
+          disabled={!text.trim() || !dueAt || busy}
+          onClick={submitReminder}
+        >
+          {creating ? t("assistantExecutionTools.createReminder") : t("reminderEditor.save")}
+        </button>
+        <button type="button" className="assistant-reminder-popover-btn" onClick={resetEdit}>
+          {t("common.cancel")}
+        </button>
+      </div>
+    </fieldset>
+  );
+
   const filterTitle = filter === "pending" ? t("reminderEditor.showAll") : t("reminderEditor.showPending");
   const triggerAriaLabel = activeCount > 0 ? t("reminderEditor.active", { number: activeCount }) : t("reminderEditor.title");
 
@@ -339,7 +421,7 @@ export function AssistantReminderPopover({
             <AlarmClock size={16} aria-hidden="true" />
             {hasFailedReminder ? (
               <span className="assistant-topbar-icon-dot is-warning" aria-hidden="true" />
-            ) : null}
+            ) : dueSoon ? <span className="assistant-topbar-icon-dot" aria-hidden="true" /> : null}
           </>
         ) : (
           <>
@@ -354,7 +436,7 @@ export function AssistantReminderPopover({
           <header className="assistant-reminder-popover-header">
             <h2 className="assistant-reminder-popover-title">{t("reminderEditor.title")}</h2>
             {goals.size > 0 && <button type="button" className="assistant-reminder-filter-btn is-goals"
-              disabled={busy || !!editing} aria-pressed={inGoals} data-active={inGoals}
+              disabled={busy || creating || !!editing} aria-pressed={inGoals} data-active={inGoals}
               onClick={() => { series.review(); setShowGoals(!inGoals); }}>{t("reminderGoal.title")}</button>}
             <button
               type="button"
@@ -363,11 +445,15 @@ export function AssistantReminderPopover({
               aria-pressed={filter === "pending"}
               aria-label={filterTitle}
               title={filterTitle}
-              disabled={busy || !!editing}
+              disabled={busy || creating || !!editing}
               onClick={() => { series.review(); setShowGoals(false); setFilter(prev => (prev === "all" ? "pending" : "all")); }}
             >
               <ListFilter size={16} aria-hidden="true" />
             </button>
+            {variant === "icon" && <button type="button" className="assistant-reminder-filter-btn"
+              aria-label={t("common.close")} onClick={() => { setOpen(false); triggerRef.current?.focus(); }}>
+              <X size={16} aria-hidden="true" />
+            </button>}
           </header>
 
           {series.failure && (
@@ -382,12 +468,19 @@ export function AssistantReminderPopover({
           )}
 
           <div className="assistant-reminder-popover-body">
-            {groups.length === 0 && (
+            {variant === "icon" && enabled && !inGoals && !editing && !creating &&
+              <button type="button" className="assistant-reminder-popover-btn" disabled={busy} onClick={() => {
+                resetEdit();
+                setCreating(true);
+                setDueAt(toLocalDatetimeInput(Date.now() + 15 * 60_000));
+              }}>{t("assistantExecutionTools.createReminder")}</button>}
+            {creating && enabled && editor}
+            {!creating && groups.length === 0 && (
               <p className="assistant-reminder-popover-empty">
                 {filter === "pending" ? t("reminderEditor.emptyPending") : t("reminderEditor.empty")}
               </p>
             )}
-            {groups.map(group => (
+            {!creating && groups.map(group => (
               <div key={group.key} className="assistant-reminder-popover-group">
                 <div className="assistant-reminder-popover-group-label">{group.label}</div>
                 <div className="assistant-reminder-popover-items">
@@ -451,88 +544,7 @@ export function AssistantReminderPopover({
                           </div>
                         </div>
 
-                        {isEditing && (
-                          <fieldset disabled={busy} className="assistant-reminder-popover-edit">
-                            {series.policyFor(row)?.enabled && <p className="assistant-hint">{t("reminderSeries.reset")}</p>}
-                            {editingPayloadLocked && <p className="assistant-hint">{t("assistantPanel.reminderPayloadLockedHint")}</p>}
-                            <label className="assistant-reminder-popover-field">
-                              <span>{t("reminderEditor.text")}</span>
-                              <input
-                                aria-label={t("reminderEditor.text")}
-                                maxLength={2000}
-                                readOnly={editingPayloadLocked}
-                                value={text}
-                                onChange={e => {
-                                  setText(e.target.value);
-                                  requestId.current = crypto.randomUUID();
-                                }}
-                              />
-                            </label>
-                            <label className="assistant-reminder-popover-field">
-                              <span>{t("reminderEditor.time")}</span>
-                              <input
-                                aria-label={t("reminderEditor.time")}
-                                type="datetime-local"
-                                step="1"
-                                value={dueAt}
-                                onChange={e => {
-                                  setDueAt(e.target.value);
-                                  requestId.current = crypto.randomUUID();
-                                }}
-                              />
-                            </label>
-                            {!editing.reportTarget && (
-                              <label className="assistant-reminder-popover-field">
-                                <span>{t("reminderEditor.repeat")}</span>
-                                <select
-                                  aria-label={t("reminderEditor.repeat")}
-                                  disabled={editingPayloadLocked}
-                                  value={frequency}
-                                  onChange={e => {
-                                    setFrequency(e.target.value as "" | AssistantReminderFrequency);
-                                    if (e.target.value !== "weekly") setWeekdays([]);
-                                    requestId.current = crypto.randomUUID();
-                                  }}
-                                >
-                                  <option value="">{t("reminderEditor.once")}</option>
-                                  <option value="daily">{t("reminderEditor.daily")}</option>
-                                  <option value="weekly">{t("reminderEditor.weekly")}</option>
-                                  <option value="monthly">{t("reminderEditor.monthly")}</option>
-                                </select>
-                              </label>
-                            )}
-                            {!editing.reportTarget && frequency === "weekly" && (
-                              <div className="assistant-reminder-popover-field" role="group" aria-label={t("reminderEditor.weekdays")}>
-                                <span>{t("reminderEditor.weekdays")}</span>
-                                <div className="assistant-reminder-popover-weekdays">
-                                  {REMINDER_WEEKDAY_NAMES.map((_, idx) => {
-                                    const day = idx + 1;
-                                    const checked = weekdays.includes(day);
-                                    return (
-                                      <label key={day} className="assistant-reminder-popover-weekday">
-                                        <input type="checkbox" disabled={editingPayloadLocked} checked={checked} onChange={() => toggleWeekday(day)} />
-                                        {new Date(2024, 0, day).toLocaleDateString(i18n?.language, { weekday: "short" })}
-                                      </label>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
-                            <div className="assistant-reminder-popover-edit-actions">
-                              <button
-                                type="button"
-                                className="assistant-reminder-popover-btn is-primary"
-                                disabled={!text.trim() || !dueAt || busy}
-                                onClick={submitEdit}
-                              >
-                                {t("reminderEditor.save")}
-                              </button>
-                              <button type="button" className="assistant-reminder-popover-btn" onClick={resetEdit}>
-                                {t("common.cancel")}
-                              </button>
-                            </div>
-                          </fieldset>
-                        )}
+                        {isEditing && editor}
                       </article>
                     );
                   })}

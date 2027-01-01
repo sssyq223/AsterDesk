@@ -11,8 +11,8 @@ const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 
-test("native toolbar exposes proactive chat instead of legacy rule follow-ups", () => {
-  const source = readFileSync(join(root, "src/components/AssistantTopRightBar.tsx"), "utf8");
+test("assistant settings expose proactive chat instead of legacy rule follow-ups", () => {
+  const source = readFileSync(join(root, "src/components/AssistantPersonaDialog.tsx"), "utf8");
   assert.match(source, /<AssistantWakePanel\b/);
   assert.doesNotMatch(source, /AssistantNaturalFollowUps/);
 });
