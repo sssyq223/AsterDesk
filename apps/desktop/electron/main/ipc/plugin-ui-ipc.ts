@@ -145,6 +145,7 @@ export function registerPluginUiIpc({
           pluginId,
           viewId: view.id,
           ref: pluginViewKey(pluginId, view.id),
+          ...(loaded.manifest.ui?.settingsView === view.id ? { isSettingsView: true } : {}),
           scope: pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID ? "global" : pluginViewScope(view),
           placement: view.placement === "sidebar" ? "sidebar" : "workPanel",
           layout: view.layout,

@@ -32,3 +32,12 @@ Work-panel and settings pages can coexist and must preserve local unsaved drafts
 plugins remain responsible for persisting through their existing settings APIs.
 Old hosts ignore the optional declaration; companion packages retain their
 workspace entry and detect the new API before calling it.
+
+### Launcher separation (2027-01-02)
+
+A declared settings view is not a general-purpose New tool. Main derives an
+optional settings marker within each loaded plugin's view catalog entry, so
+the renderer can filter only the launcher without joining independently
+refreshed plugin and view lists. Existing tabs and the full catalog keep the
+view; the Settings action and view-open authorization are unchanged. The marker
+is additive internal metadata, not a new manifest option or SDK capability.

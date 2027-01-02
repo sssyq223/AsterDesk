@@ -187,7 +187,8 @@ function workPanelTools(
       label: t("panel.tabs.review"),
       icon: IconDiff,
     },
-    ...pluginViews.map((view) => {
+    // Keep settings in the render catalog for existing tabs, but not as new tools.
+    ...pluginViews.filter((view) => !view.isSettingsView).map((view) => {
       const Icon = pluginViewIcon(view.icon);
       return {
         id: view.ref,

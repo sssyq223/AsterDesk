@@ -109,6 +109,13 @@ checks. No declaration returns false; failures reject for an observable renderer
 fallback to generated fields. PanelHost tracks settings independently from the
 ordinary panel and destroys both on lifecycle cleanup.
 
+The view catalog includes optional host-derived `PluginViewMeta.isSettingsView`
+only when that loaded plugin's `ui.settingsView` equals the contributed local
+view ID. The renderer omits those rows only when building the work-panel New
+launcher. Omitted/false metadata retains ordinary launcher behavior; this is
+not a plugin-controlled manifest field or a permission check. The catalog and
+view-open IPC retain settings views for existing tabs.
+
 ### plugin domain
 - `plugin/list`
 - `plugin/detail`

@@ -154,6 +154,8 @@ export type PluginViewMeta = {
   icon?: string;
   order: number;
   acceptsTranscriptSelection?: boolean;
+  /** Host-derived from this plugin's ui.settingsView; excluded only from the New launcher. */
+  isSettingsView?: boolean;
   /** The host resolves an omitted manifest placement to "workPanel". */
   placement: PluginViewPlacement;
   layout?: "focus" | "wideSplit" | "split";
