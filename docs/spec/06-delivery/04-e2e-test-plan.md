@@ -19988,6 +19988,19 @@ and busy rejection retains the slash draft without another host request.
 
 ## Optional custom plugin Settings window
 
+- In an isolated fixture, open work-panel New and the empty launcher with a
+  plugin declaring `ui.settingsView`. Only that plugin/view pair is absent;
+  same-plugin ordinary tools, same-named views from another plugin, a legacy
+  view named `settings`, Review, browser, phone and file manager remain in order.
+  Click ordinary tools and confirm their tabs still open. Revisit an existing
+  settings tab: its title, catalog entry and view-open path remain available.
+  Open Settings from the installed plugin card and confirm the custom page
+  request still reaches the host. Reopen New and confirm settings remain hidden.
+  Automated coverage: `plugin-settings-launcher-browser.test.mjs` (production
+  WorkPanel/card/store/PluginViewTab with only preload IPC replaced) and
+  `plugin-view-scope.test.mjs` (production catalog and view-open handlers;
+  plugin-local identity, declaration refresh/removal and retained surface).
+
 - With a draft focused, open a widget with `focus: false` on startup, repeat
   while visible and after hiding it. The draft keeps focus. A subsequent
   ordinary open activates the widget. Passive opens leave minimized windows minimized.

@@ -130,6 +130,13 @@ Disabled plugins retain generated settings; inactive, ungranted, missing or
 escaped entries cannot launch a custom page. A launch error is shown and falls
 back to the generated form. Plugin unload/reload closes both detached surfaces.
 
+The work-panel New launcher excludes only the owning plugin's declared
+`ui.settingsView` (the exact `pluginId` / `viewId` pair). A view named `settings`
+without that declaration remains an ordinary tool. This is launcher filtering,
+not a placement, registration or authorization change: the full view catalog,
+existing work-panel tabs, view loading and the plugin Settings entry remain
+available. No plugin manifest migration is required.
+
 ### 3.1 Localized labels (`i18n`)
 
 `name`, `description`, and `safetyNotes` are display text, so a plugin may

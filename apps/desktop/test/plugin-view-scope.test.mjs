@@ -117,6 +117,34 @@ function selectionFixture(viewId = "global") {
   return { ...f, send, view };
 }
 
+test("settings identity is plugin-local metadata, not a catalog or view-open filter", async () => {
+  const f = fixture();
+  const other = { ...f.loaded, manifest: {
+    id: "ordinary", name: "Ordinary", contributes: { views: [
+      { id: "settings", title: "Ordinary settings-named tool", entry: "page.html" },
+      { id: "global", title: "Same local id in another plugin", entry: "page.html", placement: "workPanel" },
+    ] },
+  } };
+  f.loaded.manifest.ui = { settingsView: "global" };
+  f.loaded.manifest.contributes.views.push({ id: "settings", title: "Ordinary same-plugin tool", entry: "page.html" });
+  f.deps.plugins.listLoaded = () => [f.loaded, other];
+  let catalog = await f.call("pluginViews");
+  assert.equal(catalog.length, 6, "settings stay registered alongside ordinary views");
+  assert.deepEqual(catalog.filter(view => view.isSettingsView).map(view => view.ref), ["demo/global"]);
+  assert.equal(catalog.find(view => view.ref === "demo/global").placement, "workPanel");
+  assert.ok(catalog.filter(view => view.ref !== "demo/global").every(view => view.isSettingsView === undefined));
+  f.sessions.set("a", { id: "a", projectPath: p });
+  await f.open("global", "a");
+  await f.show("global", "a");
+  assert.ok(f.surfaces[0].visible, "existing settings tabs can still load and show their surface");
+  f.loaded.manifest.ui.settingsView = "settings";
+  catalog = await f.call("pluginViews");
+  assert.deepEqual(catalog.filter(view => view.isSettingsView).map(view => view.ref), ["demo/settings"]);
+  delete f.loaded.manifest.ui.settingsView;
+  catalog = await f.call("pluginViews");
+  assert.ok(catalog.every(view => view.isSettingsView === undefined), "legacy plugins have no reserved view names");
+});
+
 test("sidebar pages keep their scope and activation checks without becoming location targets", async () => {
   const f = fixture();
   const [, project, session] = f.loaded.manifest.contributes.views;
