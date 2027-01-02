@@ -384,7 +384,11 @@ Node sidecar maps provider SDK errors into:
 - `STREAM_FAILED`
 
 An exact `terminated` provider message and equivalent premature stream-close
-messages map to `STREAM_FAILED`. A request-setup or post-response
+messages map to `STREAM_FAILED`, as do malformed SSE event JSON, missing
+Responses terminal events or stop reasons, and unfinished Responses calls.
+Delegates apply a tighter three-retry limit to consecutive stream failures
+and rejected tool batches before a single tool-free handoff (see runtime §5f).
+A request-setup or post-response
 `PROVIDER_RATE_LIMITED` uses the shared runtime budget: twenty consecutive
 retries after the initial attempt, with setup and stream failures counting
 together. A successful response resets the counter before a tool-result

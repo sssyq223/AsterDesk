@@ -29,13 +29,19 @@ const server = createServer(async (req, res) => {
     }
     const first = scenario && isParent && !scenario.called;
     if (first) scenario.called = true;
-    const delta = first
+    const wait = isParent && scenario?.handoff && !first && !scenario.waited;
+    if (wait) scenario.waited = true;
+    const invalid = payload.model === "repair-worker" && payload.tools?.length;
+    const delta = invalid || wait
+      ? { role: "assistant", tool_calls: [{ index: 0, id: "call_" + ++sequence, type: "function",
+        function: wait ? { name: "TaskWait", arguments: "{}" } : { name: "Read", arguments: "{" } }] }
+      : first
       ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${++sequence}`, type: "function", function: { name: "Task", arguments: JSON.stringify(scenario.args) } }] }
-      : { role: "assistant", content: "Fixture finished." };
+      : { role: "assistant", content: payload.model === "repair-worker" ? "Verified A. B remains blocked." : "Fixture finished." };
     const base = { id: `chatcmpl-${++sequence}`, object: "chat.completion.chunk", created: 1, model: payload.model };
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
-    res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: first ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
+    res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: first || invalid || wait ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
     res.end("data: [DONE]\n\n");
   } catch (error) {
     res.writeHead(500);
@@ -152,7 +158,7 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
   ];
   const marker = `scenario-${id}`;
   const before = requests.length;
-  scenarios.set(id, { marker, args: { ...args, task: `Complete fixture ${id}.` } });
+  scenarios.set(id, { marker, handoff: options.handoff, args: { ...args, task: `Complete fixture ${id}.` } });
   await rpc("agent.prompt", {
     sessionId, turnId: id, content: marker, mode: "agent", provider: model("parent"), thinkingLevel: "off",
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
@@ -179,6 +185,14 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
   else {
     assert.equal(delegates.length, 0, "forbidden override must not issue a provider request");
     assert.ok(captured.some((p) => p.messages.some((m) => m.role === "tool" && JSON.stringify(m.content).includes("not available for delegation"))));
+  }
+  if (options.handoff) {
+    assert.equal(delegates[4].tools?.length ?? 0, 0);
+    const feedback = captured.filter(p => p.model === "parent").at(-1).messages
+      .filter(message => message.role === "tool").map(message => JSON.stringify(message.content)).join(" ");
+    assert.match(feedback, /SUBAGENT_MALFORMED_TOOL_CALL/);
+    assert.match(feedback, /reportKind=partial/);
+    assert.match(feedback, /Verified A\. B remains blocked\./);
   }
   if (fallbackModels) {
     for (const pin of fallbackModels) {
@@ -310,6 +324,10 @@ try {
       expectedAttempts,
     });
   }
+  await run("repair-handoff", { agent: "reviewer" }, "repair-worker", [], "repair-handoff", {
+    handoff: true, primaryModel: "repair-worker", expectedAttempts: Array(5).fill("repair-worker"),
+    bindings: { "fixture/repair-worker": model("repair-worker") },
+  });
   const unavailable = ["unavailable-primary", "unavailable-secondary", "unavailable-third", "unavailable-fourth"];
   await run("model-fallback-all-unavailable", { agent: "reviewer" }, "unavailable-fourth", [], "fallback-exhausted", {
     fallbackModels: unavailable.slice(1),

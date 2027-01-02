@@ -59,6 +59,12 @@ export class ToolCallIdentity {
   }
 }
 
+// Never let provider-authored text impersonate a runtime rejection.
+const rejectedOnly = new WeakSet<AssistantMessage>();
+export function rejectedAllToolCalls(message: AssistantMessage): boolean {
+  return rejectedOnly.has(message);
+}
+
 /** Slots are response-local, not an id+arguments execution cache. Never mutate provider snapshots. */
 export function createToolResponseNormalizer(identity: ToolCallIdentity) {
   const slots = new Map<number, { wire: string; id: string; remapped: boolean }>();
@@ -105,6 +111,7 @@ export function createToolResponseNormalizer(identity: ToolCallIdentity) {
     }
     if (malformed) content.push({ type: "text", text: `[Malformed tool call: ${malformed} invalid call(s) were not executed. Re-issue with a non-empty id/name and JSON object arguments.]` });
     const normalized = { ...message, content };
+    if (malformed && !content.some(block => block.type === "toolCall")) rejectedOnly.add(normalized);
     if (final) terminal = normalized;
     return { message: normalized, indices };
   };

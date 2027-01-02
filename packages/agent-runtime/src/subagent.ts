@@ -1,7 +1,7 @@
 import { providerRetryHistory } from "./agent-transcript.js";
 import { SubagentContext } from "./subagent-context.js";
 import { delegateEntry, delegateEntryId } from "./delegate-context.js";
-import { ToolCallIdentity } from "./tool-call-identity.js";
+import { rejectedAllToolCalls, ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
 import { validTaskMessage } from "./task-send.js";
 import { Type } from "typebox";
@@ -225,6 +225,8 @@ export function composeSubagentSystemPrompt(options: {
 
 export { addUsage };
 
+const MAX_RESPONSE_REPAIRS = 3;
+
 /** One delegate execution. A resumed run is still a new instance; it is
  * seeded with the prior chain's messages rather than kept warm in memory. */
 export class SubagentRun {
@@ -236,6 +238,9 @@ export class SubagentRun {
   private lastReportText = "";
   private streamingMessage?: AssistantMessage;
   private partialOutput = "";
+  private responseRepairs = 0;
+  private handoffCause?: "SUBAGENT_MALFORMED_TOOL_CALL" | "STREAM_FAILED";
+  private reporting = false;
   private turnAborted = false;
   private outputTruncated = false;
   private turns = 0;
@@ -292,6 +297,7 @@ export class SubagentRun {
       getApiKey: binding.getApiKey,
       convertToLlm: (messages) => this.context.project(messages),
       prepareNextTurnWithContext: (turn) => this.context.prepare(turn),
+      finishTurn: async () => this.handoffCause ? { action: "end" } : undefined,
       beforeToolCall: async context => {
         opts.prepareMutation?.(context);
         return undefined;
@@ -370,7 +376,10 @@ export class SubagentRun {
       await this.agent.prompt([]);
       await this.agent.waitForIdle();
       while (!this.runSignal().aborted) {
-        if (this.pendingProviderRetry) {
+        if (this.handoffCause) {
+          await this.reportToParent(this.handoffCause);
+          break;
+        } else if (this.pendingProviderRetry) {
           await this.retryPendingProviderFailure();
         } else if (this.streamError && this.useNextModel()) {
           await this.guardContinuation();
@@ -396,9 +405,30 @@ export class SubagentRun {
       return this.result("aborted", partial);
     }
     if (this.outputTruncated) return this.result("failed", partial, { code: "SUBAGENT_OUTPUT_TRUNCATED" });
+    if (this.handoffCause) return this.result("failed", partial, { code: this.handoffCause });
+    // Keep opaque failures terminal, but identify the boundary that failed.
+    if (!caughtError && this.streamError?.code === "UNKNOWN_ERROR" && this.turns === 1 && this.toolCalls === 0 &&
+        (this.opts.initialEntries?.length || this.opts.initialMessages?.length)) {
+      return this.result("failed", partial, { code: "SUBAGENT_RESUME_RESPONSE_FAILED" });
+    }
     const failure = caughtError ?? this.streamError;
     if (failure) return this.result("failed", partial, failure);
     return this.result("completed", this.lastReportText);
+  }
+
+  /** A final inference can summarize prior work but cannot authorize another action. */
+  private async reportToParent(cause: string): Promise<void> {
+    this.reporting = true;
+    this.acceptingInstructions = false;
+    this.agent.state.tools = [];
+    this.context.record({
+      role: "user", timestamp: Date.now(),
+      content: [{ type: "text", text: `Recovery stopped after ${MAX_RESPONSE_REPAIRS} retries (${cause}). Do not use tools. Give the parent a brief handoff: verified completed work, unfinished work, blockers, and next steps. The parent decides whether to continue.` }],
+    }, this.opts.parentToolCallId + ":handoff");
+    await this.guardContinuation();
+    if (this.runSignal().aborted) return;
+    await this.agent.prompt([]);
+    await this.agent.waitForIdle();
   }
 
   private modelBinding() {
@@ -476,7 +506,7 @@ export class SubagentRun {
     error: ReturnType<typeof classifyAgentError>,
     phase: "request" | "stream",
   ): number | undefined {
-    if (!error.retriable) return undefined;
+    if (!error.retriable || this.reporting) return undefined;
     if (error.code === "PROVIDER_RATE_LIMITED") {
       if (this.providerRateLimitRetryAttempt >= PROVIDER_RATE_LIMIT_MAX_RETRIES) {
         return undefined;
@@ -489,6 +519,10 @@ export class SubagentRun {
     if (!isTransientProviderRetryCode(error.code)) return undefined;
     if (this.providerTransientRetryAttempt >= PROVIDER_TRANSIENT_MAX_RETRIES) {
       return undefined;
+    }
+    if (error.code === "STREAM_FAILED") {
+      if (this.responseRepairs >= MAX_RESPONSE_REPAIRS) return undefined;
+      this.responseRepairs++;
     }
     return ++this.providerTransientRetryAttempt;
   }
@@ -712,6 +746,10 @@ export class SubagentRun {
             classifyProviderError(raw, this.retryState.status), this.retryState.failure,
           );
           retryAttempt = this.streamError?.code === "CONTEXT_COMPACTION_FAILED" ? undefined : this.claimProviderRetry(classifiedError, "stream");
+          if (retryAttempt === undefined && classifiedError.code === "STREAM_FAILED" &&
+              this.responseRepairs >= MAX_RESPONSE_REPAIRS && !this.reporting && !this.streamError) {
+            this.handoffCause = "STREAM_FAILED";
+          }
           if (retryAttempt !== undefined) {
             this.pendingProviderRetry = classifiedError;
           } else if (this.streamError?.code !== "CONTEXT_COMPACTION_FAILED") {
@@ -727,11 +765,27 @@ export class SubagentRun {
           this.providerTransientRetryAttempt = 0;
           this.providerRateLimitRetryAttempt = 0;
         }
+        const rejected = (stopReason === "toolUse" || stopReason === "stop") && rejectedAllToolCalls(message);
+        if (rejected && !this.reporting && !this.runSignal().aborted) {
+          if (this.responseRepairs >= MAX_RESPONSE_REPAIRS) {
+            this.handoffCause = "SUBAGENT_MALFORMED_TOOL_CALL";
+          } else {
+            this.responseRepairs++;
+            const correction: AgentMessage = {
+              role: "user", timestamp: Date.now(),
+              content: [{ type: "text", text: "Reissue only the rejected tool calls with a non-empty id and name and valid JSON object arguments. Do not repeat completed work." }],
+            };
+            this.pendingInstructions.add(correction);
+            this.agent.steer(correction);
+          }
+        } else if (stopReason === "toolUse" || stopReason === "stop") {
+          this.responseRepairs = 0;
+        }
         const messageUsage = usageFromPi(message.usage);
         this.usage = addUsage(this.usage, messageUsage);
         // Only live assistant events contribute. A provider may replace the
         // final frame with an empty placeholder after streaming useful prose.
-        const text = reportText(message);
+        const text = rejected || (failed && rejectedAllToolCalls(message)) ? "" : reportText(message);
         if (failed || stopReason === "aborted" || this.outputTruncated) {
           if (stopReason === "aborted") this.turnAborted = true;
           const partial = text || reportText(this.streamingMessage, message.errorMessage);
