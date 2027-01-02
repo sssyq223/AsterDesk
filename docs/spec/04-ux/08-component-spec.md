@@ -880,6 +880,13 @@ The assistant conversation context menu fits its short labels and supplies an
 icon for every action, including execution review and withdrawal. Other context
 menus retain their dimensions. The sidebar assistant entry has no trailing run
 status circle; retain its hover/focus ellipsis menu and unread-message badge.
+Right-clicking a personal-assistant user or assistant text bubble also offers
+Copy for that exact message, preserving source Markdown and whitespace; an
+active text selection takes precedence. Multiple assistant bubbles remain
+individually copyable. Copy conversation remains a distinct action, including
+on empty transcript space, which never inherits the last clicked message.
+Existing quote-reply, execution-review, withdrawal and work-follow-up actions
+are unchanged.
 Simplified Chinese UI consistently uses 助手, including 助手设置 and 助手记忆.
 The sidebar numeral combines unread ordinary assistant replies and work reports,
 using Host identity rather than titles. Memory candidates do not count. Use the
@@ -2080,9 +2087,11 @@ Single message render — either user (plaintext) or assistant (markdown streami
    is no longer what this click does.
   By default, composer and transcript session references show a chat icon
   and a blue title on a transparent background. In the composer, the title
-  matches the surrounding draft's font size and line height. It retains its
-  remove action and canonical Markdown source. Hover and keyboard focus
-  underline transcript links.
+  matches the surrounding draft's font size, line height and text baseline,
+  including wrapped drafts and custom font sizes. Its icon and remove action
+  remain vertically centred within the reference. Ordinary attachment pills
+  retain their existing alignment. The remove action and canonical Markdown
+  source are preserved. Hover and keyboard focus underline transcript links.
   In the local Aurora Scenic theme, session references in the composer and
   transcript use the blue Markdown file-link color with no pill background or
   chat glyph. The composer retains its existing remove action and canonical

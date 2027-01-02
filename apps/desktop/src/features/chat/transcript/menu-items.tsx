@@ -216,6 +216,7 @@ export function conversationMenuItems({
   withdrawRound,
   followUpWork,
   replyQuote,
+  messageText,
 }: {
   t: TFunction;
   /** Labelled dialogue text; empty means nothing worth copying. */
@@ -228,9 +229,16 @@ export function conversationMenuItems({
   withdrawRound?: { disabled: boolean; onSelect: () => void };
   followUpWork?: { label: string; onSelect: () => void };
   replyQuote?: { label: string; onSelect: () => void };
+  messageText?: string;
 }): ContextMenuItem[] {
   if (withdrawRound) {
     return [
+      ...(messageText ? [{
+        id: "copy",
+        label: t("chat.copy"),
+        icon: copyIcon(),
+        onSelect: () => actions.copyText(messageText),
+      }] : []),
       ...(replyQuote ? [{
         id: "reply-quote",
         label: replyQuote.label,

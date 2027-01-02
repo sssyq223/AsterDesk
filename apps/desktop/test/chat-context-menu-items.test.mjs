@@ -204,3 +204,25 @@ test("personal assistant conversation actions all have icons", () => {
   const items=conversationMenuItems({t,conversation:"Hello",scrollRef:{current:null},contentRef:{current:null},actions,onReturnToLatest:noop,viewExecution:noop,withdrawRound:{disabled:false,onSelect:noop}});
   for(const item of items) assert.ok(item.icon, item.id+" must have an icon");
 });
+
+test("assistant bubble copy is distinct from conversation copy and absent on the background", () => {
+  const copied = [];
+  const messageText = "  [Target](asterdesk://session/target)\nOnly this bubble  ";
+  const base = {
+    t, conversation: "You:\nPrompt\n\nAssistant:\nAll replies",
+    scrollRef: { current: null }, contentRef: { current: null },
+    actions: { ...actions, copyText: text => copied.push(text) }, onReturnToLatest: noop,
+    withdrawRound: { disabled: false, onSelect: noop },
+  };
+  const items = conversationMenuItems({ ...base, messageText });
+  assert.deepEqual(ids(items), ["copy", "withdraw-assistant-round", "copy-conversation"]);
+  assert.equal(items[0].label, "chat.copy");
+  assert.ok(items[0].icon);
+  items[0].onSelect();
+  items.find(item => item.id === "copy-conversation").onSelect();
+  assert.deepEqual(copied, [messageText, base.conversation]);
+  assert.equal(conversationMenuItems(base).some(item => item.id === "copy"), false);
+  assert.equal(conversationMenuItems({ ...base, messageText: "" }).some(item => item.id === "copy"), false);
+  assert.equal(conversationMenuItems({ ...base, messageText, withdrawRound: undefined })
+    .some(item => item.id === "copy"), false);
+});

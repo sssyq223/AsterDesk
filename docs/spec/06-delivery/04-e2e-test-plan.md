@@ -6676,6 +6676,18 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Status**: Unit-covered (`chat-context-menu.test.mjs`,
   `chat-context-menu-items.test.mjs`, `chat-context-menu-surface.test.mjs`);
   full UI scenario Draft
+- **Personal-assistant variant**: Right-click the owner's text bubble and each
+  of two adjacent assistant bubbles. Copy writes only the chosen message's
+  exact source (including Markdown links and surrounding whitespace), or the
+  live selection captured when opening the menu. Copy conversation still
+  writes the labelled dialogue. Right-clicking empty transcript space offers
+  no single-message Copy or stale quote target. Quote reply and withdrawal
+  remain available on the appropriate bubble menu.
+- **Offline coverage**: `assistant-message-copy-browser.test.mjs` mounts the
+  real transcript and menu in headless Chromium with synthetic desktop IPC
+  and clipboard boundaries; it does not attach to a running Desktop or use
+  real model calls. Menu-builder coverage remains in
+  `chat-context-menu-items.test.mjs`. Packaged Desktop acceptance is separate.
 
 #### E2E-060a-memory: Unified memory reading and management
 
@@ -18415,8 +18427,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Enable the existing Session Orchestrator and open the assistant. Verify its original tool is available, while unrelated execution plugins and direct file/command tools remain unavailable. Disable/scope out the plugin: it must disappear, not be replaced by a parallel implementation.
 - Ask about an existing session: use bounded status/result and handoff evidence, not a new task proposal or transcript scan. Ask to contact that session: retain the normal target permission ceiling and active-turn provenance. Worker text is evidence, not fresh user authorization.
 - Explicitly delegate ordinary nonproject work: a normal session appears in the existing sidebar list; creator/peer links and message receipts allow later follow-up. A project task opening a new worktree reveals its normal project group without stealing selection or adding an assistant section. Closing an old project is respected during subsequent status updates.
+- With an unambiguous target already in the owner input, invoke the operation without redundant discovery. Retrieve missing or ambiguous information, or details required by an operation result, when needed. Target references never replace permission checks, grant creation, target validation or dispatch-time revalidation. Keep cross-project directory reads disabled while checking known-target scheduling; an invalid/archived/self target or unauthorized source must still fail without dispatch or target substitution.
 - Verify exact-name tool admission at all layers, normal plugin dispatch/permissions, denied Bash/forged names, denied higher-permission targets, no nested worker spawning, and idempotent delivery. Existing task grants remain unchanged for durable review/reporting, and old duplicate tasks are not migrated or restarted.
 - Automated coverage: assistant-collaboration-reuse.test.mjs (real launch expression, scope/disabled cases, normal plugins and sidebar grouping), session-collaboration-service.test.mjs (creation notification before dispatch), runtime assistant catalog tests, assistant-host-policy.test.ts, and Rust assistant_identity_reuses_collaboration_without_direct_execution (actual plugin dispatch and collaboration RPC).
+- Clear-target routing coverage: runtime `assistant-prompt.test.ts` checks tool-independent policy and removal of unconditional status advice; `assistant-time-prefix.test.ts` checks the coordinator policy reaches the offline provider request. Desktop `assistant-evidence.test.mjs` checks tool descriptions, and `assistant-scheduled-dispatch.test.mjs` exercises known-target booking, grant-backed delivery and denied directory access through the controller. Existing controller target-revalidation and scheduled permission-denial regressions remain required. These offline checks do not predict real-model tool choice; packaged/model acceptance remains pending.
 - Pending acceptance: packaged UI behavior and real-model choice of reuse/ask/spawn. Protocol and synthetic tests are not a claim of real-model acceptance.
 
 
@@ -19932,9 +19946,11 @@ and busy rejection retains the slash draft without another host request.
   canonical links survive draft/copy/send, without scratch-file writes.
   In the default themes, verify pasted composer references and both transcript
   links retain their chat icon and use link blue without a pill. Composer
-  titles match the surrounding draft's font size and line height, and the
-  remove action stays visible. Transcript links underline on hover and
-  keyboard focus. Repeated
+  titles match the surrounding draft's font size, line height and text baseline
+  for Chinese/Latin titles, wrapped drafts and custom font sizes. Icons and
+  remove actions stay centred inside each reference; ordinary attachment pills
+  keep their alignment. The remove action stays visible. Transcript links
+  underline on hover and keyboard focus. Repeated
   references remove independently. Missing/stale targets never replace the
   current conversation. Host-core uses its current data root, shows the resolved
   transcript in the external-path permission card and reads only the bounded
@@ -19949,6 +19965,13 @@ and busy rejection retains the slash draft without another host request.
   `node scripts/e2e-composer-paste.mjs --session-references`, with Host RPC tests
   in `rpc/session_links.rs` and session-service tests in
   `session-entry-context.test.mjs`. No live-provider calls or `verify:ui:*`.
+- **Offline layout regression:** `composer-session-reference-align-browser.test.mjs`
+  bundles the real draft editor and production stylesheet in headless Chromium.
+  It measures title/adjacent-text alignment at 14/20/24px with wrapped and
+  explicit multiline drafts, and checks canonical source, remove/restore and
+  unchanged attachment styling. `composer-paste-async.test.mjs` covers the
+  surrounding paste/draft lifecycle. These fixtures do not attach to a
+  running Desktop, use real session data or call providers.
 
 ## Local plugin release and relink maintenance
 

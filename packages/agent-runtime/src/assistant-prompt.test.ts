@@ -21,6 +21,20 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("several layouts may mean multiple valid rooms");
   });
 
+  it("routes clear targets without redundant discovery while preserving validation and authority", () => {
+    const routing = ASSISTANT_COORDINATOR_PROMPT.split("## Operation routing\n")[1]?.split("\n## ")[0];
+    expect(routing).toBeDefined();
+    for (const rule of [
+      "input already identifies the target",
+      "use the corresponding operation without redundant discovery",
+      "Query only to resolve missing information or ambiguity, or details required by an operation result",
+      "A clear target is not authorization",
+      "required validation and permission checks still apply",
+    ]) expect(routing).toContain(rule);
+    expect(routing).not.toMatch(/AssistantStatus|AssistantProposeTask|SessionTask|sessionId|sessionQuery/);
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("Check AssistantStatus;");
+  });
+
   it("digests worker output before escalating and checks evidence before reporting", () => {
     for (const rule of [
       "Digest technical reports before talking to the user",

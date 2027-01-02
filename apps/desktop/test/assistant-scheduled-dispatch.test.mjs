@@ -27,6 +27,7 @@ async function makeControllerFixture(t) {
   const deliveredMessages = [];
   const grantRequests = [];
   const dispatchRequests = [];
+  const sessionLookups = [];
   const cancelledGrants = [];
   const identities = new Set();
   let currentPermissionCeiling = 'accept-edits';
@@ -34,6 +35,10 @@ async function makeControllerFixture(t) {
 
   const host = {
     async call(method, input) {
+      if (method === 'memory.assistantSessions') {
+        sessionLookups.push(input);
+        throw Error('Cross-project read access is disabled');
+      }
       if (method === 'session.assistant.is') return { isAssistant: identities.has(input.sessionId) };
       if (method === 'session.assistant.register') { identities.add(input.sessionId); return { registered: true }; }
       if (method === 'projects.list') return { projects: [{ path: dir }] };
@@ -146,6 +151,7 @@ async function makeControllerFixture(t) {
     grants,
     grantRequests,
     dispatchRequests,
+    sessionLookups,
     cancelledGrants,
     identities,
     setPermissionCeiling(mode) { currentPermissionCeiling = mode; },
@@ -760,6 +766,39 @@ test('aborting a running scheduled worker settles without needs_confirmation bad
   assert.equal(recTask.occurrence, 1);
   assert.equal(recTask.startAt, Date.parse('2026-12-19T11:00:00+08:00'));
   assert.equal(f.appendedMessages.filter(m => m.message.role === 'assistant').length, 0);
+});
+
+test('known targets schedule without discovery while invalid targets and directory reads stay denied', async t => {
+  const f = await makeControllerFixture(t);
+  f.sessions.push({ id: 'known-worker', title: 'Existing worker' });
+  f.sessions.push({ id: 'archived-worker', archivedAt: '2026-12-17T00:00:00Z' });
+  const input = { sessionId: 'known-worker', title: 'Resume the agreed work', message: 'Continue the agreed work', startAt: '2026-12-18T05:05:00+08:00' };
+
+  // Knowing an ID does not make an invalid target reusable or an ordinary source authorized.
+  for (const sessionId of ['missing-worker', 'archived-worker', 'assistant']) {
+    await assert.rejects(f.controller.proposeTask('assistant', `invalid-${sessionId}`, { ...input, sessionId }), /不可复用/);
+  }
+  await assert.rejects(f.controller.proposeTask('ordinary-chat', 'unauthorized-source', input), /PERMISSION_DENIED/);
+  assert.equal(f.grantRequests.length, 0);
+
+  const booked = await f.controller.proposeTask('assistant', 'known-target', input);
+  assert.equal(booked.status, 'scheduled');
+  assert.equal(booked.targetSessionId, input.sessionId);
+  assert.equal(f.grantRequests.length, 1);
+  assert.equal(f.sessionLookups.length, 0);
+  f.setTime(Date.parse(input.startAt));
+  await f.controller.tick();
+  await f.controller.tick();
+  assert.equal(f.dispatchRequests.length, 1);
+  assert.ok(f.grants.has(f.dispatchRequests[0].grantId));
+  assert.equal(f.dispatchRequests[0].input.sessionId, input.sessionId);
+  assert.equal(f.dispatchRequests[0].input.content, input.message);
+  assert.equal(f.sessionLookups.length, 0);
+
+  // Independent permission probe after delivery: success did not grant directory access.
+  await assert.rejects(f.controller.managementStatus('assistant', { sessionQuery: input.sessionId }), /Cross-project read access is disabled/);
+  assert.equal(f.sessionLookups.length, 1);
+  assert.equal(f.dispatchRequests.length, 1);
 });
 
 test('scheduled direct message to an existing session sends verbatim content, preserves target model, and supports recurrence', async t => {

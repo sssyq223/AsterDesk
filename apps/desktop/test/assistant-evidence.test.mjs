@@ -159,6 +159,16 @@ test("overview prioritizes decisions, counts by state and keeps unrelated task d
   assert.deepEqual(await f.status({ taskId: "unrelated" }), { task: null });
 });
 
+test("operation tool guidance makes directory discovery conditional without granting authority", () => {
+  const status = assistantTools.find(tool => tool.name === "AssistantStatus");
+  const propose = assistantTools.find(tool => tool.name === "AssistantProposeTask");
+  assert.match(status.description, /Discover targets only when missing or ambiguous/);
+  assert.match(status.description, /not to reconfirm an explicit target/);
+  assert.match(status.description, /No execution authority or transcript access/);
+  assert.match(propose.parameters.properties.sessionId.description, /prior directory lookup is not required/);
+  assert.match(propose.parameters.properties.sessionId.description, /Registration and dispatch still validate the target and authorization/);
+});
+
 test("the status tool only enables paging for an explicit single-task timeline", async t => {
   const f = await fixture(t);
   const tool = assistantTools.find(t => t.name === "AssistantStatus");

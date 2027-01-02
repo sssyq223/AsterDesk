@@ -497,10 +497,9 @@ function TranscriptBody({
   ) : null;
 
   /*
-    The background menu answers the right-clicks no row claimed: the space below
-    the last turn, a system row, a permission or outcome card. It reads the
-    conversation rather than one message, so it is the only surface that can
-    copy the whole thread.
+    Ordinary rows own their menus; this handler covers unclaimed surfaces.
+    Personal-assistant bubbles share it, resolving the clicked message for Copy
+    while retaining whole-thread actions on bubbles and background alike.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
     const targetEl = event.target instanceof HTMLElement ? event.target : null;
@@ -525,6 +524,7 @@ function TranscriptBody({
         scrollRef,
         contentRef,
         actions: { copyText, selectText },
+        messageText: quoteContent ? quoteMessage?.content : undefined,
         replyQuote: assistant && sessionId && quoteMessage && quoteContent ? {
           label: "引用回复",
           onSelect: () => {

@@ -51,7 +51,7 @@ export const assistantTools = [
   },
   {
     name: "AssistantStatus",
-    description: "Choose one source. Use taskId for one managed task (add timeline=true to page recorded transitions only), view (default tasks) for a page or countOnly, projectPath for registered worktree routing, or sessionQuery for session metadata (empty for recent, offset only). No execution authority or transcript access.",
+    description: "Choose one source. Use taskId for one managed task (add timeline=true to page recorded transitions only), view (default tasks) for a page or countOnly, projectPath for registered worktree routing, or sessionQuery for session metadata (empty for recent, offset only). Discover targets only when missing or ambiguous, not to reconfirm an explicit target. No execution authority or transcript access.",
     parameters: {
       type: "object", additionalProperties: false,
       properties: {
@@ -69,7 +69,7 @@ export const assistantTools = [
       properties: {
         sessionId: {
           ...id,
-          description: "Optional existing worker session ID to send directly into at startAt (reuses that session and its own model/thinkingLevel; omit model/thinkingLevel).",
+          description: "Optional existing worker session ID to send directly into at startAt (reuses that session and its own model/thinkingLevel; omit model/thinkingLevel). A prior directory lookup is not required. Registration and dispatch still validate the target and authorization.",
         },
         projectPath: {
           ...projectPath,
