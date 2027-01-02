@@ -5,7 +5,7 @@ import type { AppState } from "../../stores/app-state";
 type BrowserPreviewState = Pick<AppState,
   | "activeSessionId"
   | "selectingSessionId"
-  | "selectSession"
+  | "workPanelContexts"
   | "workPanelTabs"
   | "activeWorkPanelTabId"
   | "openWorkPanelTabForSession"
@@ -17,55 +17,40 @@ type BrowserPreviewBridge = {
   onError: (error: unknown) => void;
 };
 
-/** Own the async selection and lifetime of Main's Browser UI requests. */
+/** Route Main's Browser UI requests into their owner's panel without selecting a session. */
 export function subscribeBrowserPreview({
   onBrowserPreview,
   getState,
   onError,
 }: BrowserPreviewBridge): () => void {
-  let revision = 0;
-  let pending: { event: BrowserPreviewEvent; promise: Promise<void> } | undefined;
-
-  const apply = async (event: BrowserPreviewEvent, request: number) => {
-    if (!event.sessionId) return;
-    const initial = getState();
-    if (initial.activeSessionId !== event.sessionId) {
-      await initial.selectSession(event.sessionId);
-    }
-    const state = getState();
-    if (request !== revision || state.activeSessionId !== event.sessionId ||
-      (state.selectingSessionId && state.selectingSessionId !== event.sessionId)) return;
-
-    // A preview is followed by a no-id reveal from Main. Reuse the selected
-    // Browser page instead of manufacturing a second blank tab.
-    const existingTab = state.workPanelTabs.find((tab) =>
-      tab.id === (event.tabId ?? state.activeWorkPanelTabId) &&
-      tab.kind === "plugin" && tab.resource === "pi.browser/browser",
-    );
-    // An explicit ID names an existing page, never a request for a new guest.
-    if (event.reveal && event.tabId && !existingTab) return;
-    const tab = event.reveal
-      ? existingTab ?? sessionBrowserTab(browserPluginTab(), event.sessionId)
-      : browserPluginTab(event.path ?? event.url);
-    // Keep previews on the existing location-delivery path. A reveal supplies
-    // no new location, so opening an existing page cannot request navigation.
-    state.openWorkPanelTabForSession(event.sessionId, tab);
-  };
-
+  let disposed = false;
   const off = onBrowserPreview((event) => {
-    // Do not supersede a preview's pending selection with its trailing reveal.
-    if (event.reveal && !event.tabId && pending?.event.sessionId === event.sessionId) {
-      return pending.promise;
+    if (disposed || !event.sessionId) return;
+    try {
+      const state = getState();
+      // Match the store's visible/retained routing while a session is loading.
+      const context = state.activeSessionId === event.sessionId && state.selectingSessionId !== event.sessionId
+        ? { tabs: state.workPanelTabs, activeTabId: state.activeWorkPanelTabId }
+        : state.workPanelContexts[event.sessionId];
+      // A preview's trailing no-id reveal must reuse its owner's selected page,
+      // never another session's visible page or a second blank tab.
+      const existingTab = context?.tabs.find((tab) =>
+        tab.id === (event.tabId ?? context.activeTabId) &&
+        tab.kind === "plugin" && tab.resource === "pi.browser/browser",
+      );
+      // An explicit ID names an existing page, never a request for a new guest.
+      if (event.reveal && event.tabId && !existingTab) return;
+      const tab = event.reveal
+        ? existingTab ?? sessionBrowserTab(browserPluginTab(), event.sessionId)
+        : browserPluginTab(event.path ?? event.url);
+      // Reveals preserve the existing location; only previews request navigation.
+      state.openWorkPanelTabForSession(event.sessionId, tab);
+    } catch (error) {
+      onError(error);
     }
-    const promise = apply(event, ++revision).catch(onError);
-    pending = { event, promise };
-    return promise.finally(() => {
-      if (pending?.promise === promise) pending = undefined;
-    });
   });
   return () => {
-    revision += 1;
-    pending = undefined;
+    disposed = true;
     off();
   };
 }

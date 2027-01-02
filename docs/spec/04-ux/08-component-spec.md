@@ -1324,7 +1324,13 @@ entirely inside the plugin's isolated page:
   toggle is disabled and the shortcut does nothing. Both are ignored while
   Settings is the active page.
   Background artifacts may update that retained context but never reveal it,
-  resize the window, or change visible selection/focus. The transcript does
+  resize the window, or change visible selection/focus. Agent browser navigation,
+  BrowserPreview, and Browser reveal events follow the same rule: they update
+  only the originating session's retained tabs, selected tab, and open state,
+  without selecting that session or interrupting a pending user selection.
+  A trailing no-ID reveal reuses that session's selected browser page; explicit
+  stale or foreign tab IDs do not create replacement pages. Manually selecting
+  the session restores its updated panel. The transcript does
   not create a global Review changes launcher: each successful workspace
   Write/Edit row owns only its adjacent InlineReviewCard, and another session
   cannot render that card in its transcript. Repeated resources deduplicate

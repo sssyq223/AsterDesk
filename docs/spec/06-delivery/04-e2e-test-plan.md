@@ -352,6 +352,17 @@ Automated coverage: `plugin-net-fetch.test.mjs`,
   or reload. The promise resolves only after the correct session chrome is
   visible. Wrong-session, timeout and disposal paths must settle without leaking
   waiters; stale/cancelled bindings never fall back to a different conversation.
+- Keep session A visible while session B sends a URL/file preview followed by
+  a no-ID reveal, or reveals an existing page by ID. A's selected conversation,
+  panel, and pending navigation stay unchanged; only B's retained panel updates.
+  Manually select B to see its open panel and exact page, with no duplicate blank
+  tab or lost location; return to A and verify its prior panel is intact.
+  Interleave events from B and C and repeat during a pending session selection.
+  Reject missing/foreign/non-browser reveal IDs without replacement pages.
+  Automated renderer user-path coverage: `apps/desktop/test/browser-preview-bridge.test.mjs`
+  exercises the production IPC adapter, bridge, and work-panel slice. Explicit
+  host reveal still waits for the matching chrome to become visible; background
+  events never force that visibility by selecting a conversation.
 - Preserve `fs.openDefault`/`fs.reveal` behavior and existing tab ownership.
   Use temporary profiles and fixture files; no real desktop or remote service.
 
