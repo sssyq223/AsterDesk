@@ -210,6 +210,38 @@ points. These are required checks, not claims of execution:
   reminders, cross-day requests, pause independence and execution tool details
   retain their existing regression coverage.
 
+## Offline cache and older-history acceptance
+
+Run this renderer-module integration subset from the request worktree root.
+It uses synthetic records and controlled promises through the real delivery
+handler, session selection/cache and transcript-reading runtime. Only the
+external session-read API and platform/UI boundaries are mocked. It does not
+start/attach to Electron, access a profile, contact a provider or call a model.
+Keep any running production and isolated apps unchanged.
+
+```powershell
+node --import ./apps/desktop/test/helpers/test-env.mjs --test --test-timeout=20000 --test-reporter=spec apps/desktop/test/assistant-reminder-delivery.test.mjs apps/desktop/test/sidebar-session-selection.test.mjs apps/desktop/test/transcript-reading.test.mjs apps/desktop/test/transcript-action-recovery.test.mjs
+```
+
+| Acceptance path | Executable coverage |
+| --- | --- |
+| Switch away, receive a background message, return, then finish an obsolete detail read | `sidebar-session-selection.test.mjs`: `wake delivery` cases exercise canonical/retained/active projections, every reveal frame, duplicates, eviction and session isolation |
+| Cold entry followed by a delivery, four physical pages, background second delivery and late reads in both orders | `wake multipage history cold entry, background delivery and late reads`: 80 synthetic owner/assistant records, two deliveries, cursors 60 -> 40 -> 20 -> 0; assert complete bodies, ID order/uniqueness and terminal pagination without expanding the latest/model cache |
+| Delivery while an older page fails, then retry | `wake multipage history retries a failed older page`: keep loaded text and the new message, show the error, release loading/ownership and retry the unchanged cursor before reaching the oldest page |
+| Authority changes while an older page is held | `wake multipage history discards a held older page`: revision, deletion and replacement release the old reading range; delayed page completion and duplicate delivery cannot restore old rows |
+| Streaming, drafts, permissions and history remain independent | `assistant-reminder-delivery.test.mjs`, `transcript-reading.test.mjs` and `transcript-action-recovery.test.mjs`: original streaming completion, draft/approval preservation, physical cursors, bridge retention, action recovery and stale-action cancellation |
+
+For only the six additional multipage combinations, insert
+`--test-name-pattern="wake multipage history"` before the sidebar test filename.
+Use controlled request completion, not sleeps or repeated paid checks, to cover
+both orderings. Record the actual worktree revision and any uncommitted test
+changes with results; these suites do not establish latest-main integration.
+
+This acceptance covers renderer data flow, not Host pagination serialization,
+native scrolling/hit testing, a live background bubble or model initiative
+quality. Those remain separate acceptance surfaces; offline success does not
+authorize attaching to or restarting an existing instance.
+
 ## Candidate test entry points (not executed here)
 
 With dependencies/build outputs already prepared for that candidate, these

@@ -1209,14 +1209,14 @@ test("clamping an unmounted cache still allows the durable page to replace it", 
 
 function wakeDeliveryFixture() {
   const f = fixture();
-  f.connectTranscriptLifecycle();
+  const reading = f.connectTranscriptLifecycle();
   f.set({ runningSessions: {}, isRunning: false });
   const { createReminderDeliveryHandler } = f.load(resolve(src, "lib/assistant-reminder-delivery.ts"));
   const receive = createReminderDeliveryHandler({
     publish: delivery => f.get().receiveTranscriptDelivery(delivery),
     notify: () => assert.fail("idle delivery must not alert"),
   });
-  return { ...f, receive };
+  return { ...f, receive, reading };
 }
 
 const wakeDelivery = (sessionId = "old", suffix = "one") => ({ sessionId, message: {
@@ -1520,3 +1520,155 @@ test("wake delivery cannot recreate a deleted session cache or retained pane", (
   assert.deepEqual(ids(f.get().messages), ["old"]);
   assert.deepEqual(f.reads, []);
 });
+
+// Four physical pages of synthetic owner/assistant conversations. Body equality
+// catches lost/replaced text as well as duplicate IDs and ordering regressions.
+function pagedWakeFixture() {
+  const f = wakeDeliveryFixture();
+  const rows = Array.from({ length: 80 }, (_, index) => ({
+    ...message(`history-${index}`), role: index % 2 ? "assistant" : "user",
+    status: "complete", activeRevision: 1, content: `Historical body ${index}: 核对记录\n${"x".repeat(index + 1)}`,
+  }));
+  const requests = [], calls = [];
+  f.api.getSession = (id, options) => {
+    calls.push({ id, ...options });
+    if (id !== "a") return Promise.resolve(detail(id));
+    const pending = deferredPromise();
+    requests.push({ ...pending, options });
+    return pending.promise;
+  };
+  const page = (start, end = 80, tail = []) => ({ session: {
+    ...summary("a"), messageCount: 80 + tail.length,
+    messages: [...rows.slice(start, end), ...tail],
+    messageStart: start, messageEnd: end + tail.length, hasMoreBefore: start > 0,
+  } });
+  const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+  const visible = (state = f.get()) => transcriptViewMessages(state.messages, state.transcriptViews.a);
+  return { ...f, rows, requests, calls, page, visible };
+}
+
+for (const pageFirst of [false, true]) {
+  test(`wake multipage history cold entry, background delivery and late reads (pageFirst=${pageFirst})`, async () => {
+    const f = pagedWakeFixture();
+    const first = wakeDelivery("a", "first"), second = wakeDelivery("a", "second");
+    const opening = f.get().selectSession("a");
+    f.receive(first);
+    f.requests[0].resolve(f.page(60));
+    await flush();
+    assert.equal(f.requests.length, 2, "revoked cold entry reads fresh history without another selection");
+    f.requests[1].resolve(f.page(60, 80, [first.message]));
+    await opening;
+    assert.deepEqual(f.visible(), [...f.rows.slice(60), first.message]);
+
+    const paging = f.reading.loadTranscriptPage("a", "before");
+    const older = f.requests.at(-1);
+    await f.reading.loadTranscriptPage("a", "before");
+    assert.equal(f.requests.length, 3, "repeated top-boundary events coalesce");
+    await f.get().selectSession("b");
+    const prefetch = f.runtime.loadSessionDetail("a", selectionReadOptions);
+    const stale = f.requests.at(-1);
+    const backgroundStart = f.snapshots.length;
+    f.receive(second);
+    f.receive(first);
+    for (const state of f.snapshots.slice(backgroundStart)) {
+      assert.equal(state.activeSessionId, "b");
+      assert.deepEqual(ids(state.messages), ["b"], "background arrival never leaks into the foreground conversation");
+    }
+    const start = f.snapshots.length;
+    const back = f.get().selectSession("a");
+    const latest = f.requests.at(-1);
+    assert.notEqual(latest, stale, "delivery detaches the pre-arrival latest read");
+    stale.resolve(f.page(60));
+    await flush();
+    if (pageFirst) { older.resolve(f.page(40, 60)); await paging; }
+    latest.resolve(f.page(60, 80, [first.message, second.message]));
+    await Promise.all([back, prefetch]);
+    if (!pageFirst) { older.resolve(f.page(40, 60)); await paging; }
+    assert.deepEqual(f.visible(), [...f.rows.slice(40), first.message, second.message]);
+    for (const state of f.snapshots.slice(start).filter(state => state.activeSessionId === "a")) {
+      const visible = f.visible(state);
+      assert.deepEqual(visible.slice(-22), [...f.rows.slice(60), first.message, second.message], "every warm frame retains complete bodies and both deliveries exactly once");
+      assert.equal(new Set(ids(visible)).size, visible.length);
+    }
+    for (const [cursor, start] of [[40, 20], [20, 0]]) {
+      const loading = f.reading.loadTranscriptPage("a", "before");
+      const request = f.requests.at(-1);
+      assert.equal(request.options.messageBefore, cursor);
+      request.resolve(f.page(start, cursor));
+      await loading;
+    }
+    assert.deepEqual(f.visible(), [...f.rows, first.message, second.message]);
+    assert.equal(f.get().transcriptViews.a.messageStart, 0);
+    assert.equal(f.get().transcriptViews.a.hasMoreBefore, false);
+    const count = f.calls.length;
+    await f.reading.loadTranscriptPage("a", "before");
+    f.receive(second);
+    assert.equal(f.calls.length, count, "end of history and duplicate delivery do not issue reads");
+    assert.deepEqual(f.calls.filter(call => call.messageBefore !== undefined).map(call => call.messageBefore), [60, 40, 20]);
+    assert.ok(f.calls.every(call => call.conversationLimit === 10 && call.historyByteBudget === undefined && call.historyRecordBudget === undefined));
+    const canonical = [...f.rows.slice(60), first.message, second.message];
+    assert.deepEqual(f.get().messages, canonical, "reading older pages never expands model input");
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), canonical);
+    assert.deepEqual(f.get().retainedTranscripts.a, canonical);
+    assert.equal(f.get().sessionHistory.a.messageStart, 60, "latest and reading cursors remain independent");
+    assert.deepEqual(f.toasts, []);
+  });
+}
+
+test("wake multipage history retries a failed older page without losing delivered or loaded bodies", async () => {
+  const f = pagedWakeFixture();
+  const opening = f.get().selectSession("a");
+  f.requests.at(-1).resolve(f.page(60)); await opening;
+  const firstPage = f.reading.loadTranscriptPage("a", "before");
+  f.requests.at(-1).resolve(f.page(40, 60)); await firstPage;
+  const failing = f.reading.loadTranscriptPage("a", "before");
+  const failure = f.requests.at(-1);
+  const delivery = wakeDelivery("a", "during-failure");
+  f.receive(delivery);
+  const canonical = f.get().messages;
+  failure.reject(Error("Synthetic older-page failure")); await failing;
+  assert.deepEqual(f.toasts, [{ text: "Synthetic older-page failure", variant: "error" }]);
+  assert.deepEqual(f.visible(), [...f.rows.slice(40), delivery.message]);
+  assert.equal(f.get().transcriptViews.a.loading, null);
+  assert.equal(f.get().transcriptViews.a.pageRequest, undefined);
+  assert.equal(f.get().transcriptViews.a.messageStart, 40);
+  assert.equal(f.get().transcriptViews.a.hasMoreBefore, true);
+  for (const [cursor, start] of [[40, 20], [20, 0]]) {
+    const retry = f.reading.loadTranscriptPage("a", "before");
+    assert.equal(f.requests.at(-1).options.messageBefore, cursor);
+    f.requests.at(-1).resolve(f.page(start, cursor)); await retry;
+  }
+  assert.deepEqual(f.visible(), [...f.rows, delivery.message]);
+  assert.equal(f.get().messages, canonical);
+  assert.equal(f.runtime.sessionTranscriptCache.get("a"), canonical);
+  assert.deepEqual(f.calls.filter(call => call.messageBefore !== undefined).map(call => call.messageBefore), [60, 40, 40, 20]);
+});
+
+for (const change of ["revision", "delete", "replacement"]) {
+  test(`wake multipage history discards a held older page after authoritative ${change}`, async () => {
+    const f = pagedWakeFixture();
+    const delivery = wakeDelivery("a", "before-rewrite");
+    const opening = f.get().selectSession("a");
+    f.requests.at(-1).resolve(f.page(60)); await opening;
+    f.receive(delivery);
+    const firstPage = f.reading.loadTranscriptPage("a", "before");
+    f.requests.at(-1).resolve(f.page(40, 60)); await firstPage;
+    const paging = f.reading.loadTranscriptPage("a", "before");
+    const stale = f.requests.at(-1);
+    await f.get().selectSession("b");
+    const back = f.get().selectSession("a");
+    const fresh = change === "replacement" ? [message("replacement-owner"), message("replacement-answer")]
+      : [...f.rows.slice(60), ...(change === "revision" ? [{ ...delivery.message, activeRevision: 2, content: "Authoritative edited body" }] : [])];
+    f.requests.at(-1).resolve({ session: { ...summary("a"), messages: fresh, messageStart: 60, hasMoreBefore: true } });
+    await back;
+    assert.equal(f.get().transcriptViews.a, undefined, "rewrite releases the old reading range and request owner");
+    stale.resolve(f.page(20, 40)); await paging;
+    f.receive(delivery);
+    assert.deepEqual(f.visible(), fresh, "late page and duplicate delivery cannot restore overwritten or deleted rows");
+    assert.deepEqual(f.get().messages, fresh);
+    assert.deepEqual(f.get().retainedTranscripts.a, fresh);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), fresh);
+    assert.equal(f.get().sessionHistory.a.messageStart, 60);
+    assert.equal(f.get().sessionHistory.a.hasMoreBefore, true);
+  });
+}
