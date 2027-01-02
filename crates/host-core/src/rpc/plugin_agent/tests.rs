@@ -469,7 +469,12 @@ async fn symlink_or_junction_is_not_a_root_or_walk_entry() {
             "{result}"
         );
     }
+    #[cfg(windows)]
     std::fs::remove_dir(&link).unwrap();
+    #[cfg(unix)]
+    std::fs::remove_file(&link).unwrap();
+    assert!(!link.try_exists().unwrap());
+    assert!(target.join("private.txt").is_file());
 }
 
 #[cfg(windows)]
