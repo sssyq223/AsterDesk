@@ -375,6 +375,9 @@
 }
 
 .asktool-card-actions {
+  /* Keep the shared chat action layer on the same palette as the button. */
+  --chat-ui-primary: var(--ds-accent);
+  --chat-ui-on-primary: var(--ds-accent-foreground);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -5033,7 +5036,7 @@
    The dialog switches one candidate at a time (only the visible option may
    request its image); its tabs read as the comparison columns. */
 .asktool-choice { min-width: 0; }
-.asktool-card.asktool-card-compact { width: 100%; max-width: 480px; min-width: 0; }
+.asktool-card-compact { width: 100%; max-width: 480px; min-width: 0; }
 .asktool-stack { position: relative; isolation: isolate; margin-top: 14px; padding: 0 14px 14px 0; }
 .asktool-stack-layer {
   position: absolute; pointer-events: none; border: 1px solid var(--ds-border-subtle);
@@ -5230,15 +5233,25 @@
 .asktool-dialog-selection .chat-choice-label { overflow-wrap: anywhere; }
 .asktool-selection-summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 8px; font-size: var(--text-xs); color: var(--ds-text-secondary); }
 .asktool-candidate-position { font-variant-numeric: tabular-nums; }
-.asktool-selection-summary .asktool-decline { margin-inline-start: auto; }
+.asktool-selection-summary .asktool-decline { width: auto; height: auto; min-height: 24px; margin: 0; margin-inline-start: auto; }
 .asktool-dialog .asktool-card-actions { margin-top: 8px; }
 .asktool-dialog .asktool-card-actions .btn { min-height: 44px; padding: 8px 16px; }
 .asktool-dialog .asktool-card-actions .btn-ghost { border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ds-text-secondary); font: inherit; cursor: pointer; }
 .asktool-dialog .asktool-card-actions .btn-ghost:hover:not(:disabled) { background: var(--ds-bg-hover); }
 .asktool-dialog :is(button, a, input, [tabindex]):focus-visible, .asktool-card-compact button:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 3px; }
 .asktool-dialog button:disabled, .asktool-card-compact button:disabled { opacity: .45; cursor: not-allowed; }
+/* Reserve space for the comparison tabs on short desktop windows. */
+@media (min-width: 930px) and (max-height: 680px) {
+  .asktool-dialog-heading, .asktool-dialog-footer { padding-block: 2px; }
+  .asktool-compare-tabs { padding-bottom: 4px; }
+  .asktool-candidate-detail { padding-block: 4px; }
+  .asktool-choice-content dl > div { padding-block: 1px; }
+  .asktool-dialog .asktool-reply, .asktool-dialog .asktool-card-actions,
+  .asktool-dialog .asktool-selection-summary { margin-top: 4px; }
+}
 @keyframes asktool-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 @media (max-width: 560px) {
+  .asktool-stack-front { padding-block: 8px; gap: 8px; }
   .asktool-dialog { width: calc(100vw - 24px); max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
   .asktool-dialog-heading { padding: 12px; gap: 8px; }
   .asktool-compare-tabs { padding: 0 12px 8px; }
