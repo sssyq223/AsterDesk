@@ -7,6 +7,16 @@ import { changedFields, fingerprintMessage, fingerprintRequest, summarizeMessage
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_MESSAGES = 4096;
 
+function parsePayload(body: string) {
+  const payload: unknown = JSON.parse(body);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unsupported body");
+  const record = payload as Record<string, unknown>;
+  const messageField = ["messages", "input", "contents"].find(name => Array.isArray(record[name]));
+  if (!messageField) throw new Error("Unsupported messages");
+  const values = record[messageField] as unknown[];
+  return { record, messageField, values };
+}
+
 type Snapshot = {
   request: number;
   identity: string;
@@ -17,6 +27,9 @@ type Snapshot = {
   systems: MessageFingerprint[];
   messageCount: number;
   complete: boolean;
+};
+export type CompactionPrefix = Pick<Snapshot, "request" | "fields" | "messageCount" | "complete"> & {
+  hashes: string[];
 };
 export type RequestPrefixState = {
   mode: "agent" | "plan" | "goal";
@@ -59,12 +72,7 @@ export class RequestPrefixDiagnostics {
         this.emit({ kind: "request", request, inspected: false });
         return request;
       }
-      const payload: unknown = JSON.parse(body);
-      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unsupported body");
-      const record = payload as Record<string, unknown>;
-      const messageField = ["messages", "input", "contents"].find(name => Array.isArray(record[name]));
-      if (!messageField) throw new Error("Unsupported messages");
-      const values = record[messageField] as unknown[];
+      const { record, messageField, values } = parsePayload(body);
       const digest = (value: unknown) => this.digest(value);
       const messages = values.slice(0, MAX_MESSAGES).map(value => fingerprintMessage(value, digest));
       const system = this.digest([record.system ?? null, record.instructions ?? null, record.systemInstruction ?? null,
@@ -133,6 +141,42 @@ export class RequestPrefixDiagnostics {
     } catch {
       this.previous = undefined;
       this.emit({ kind: "request", request, inspected: false });
+    }
+    return request;
+  }
+
+  /** Pin only keyed metadata to the frozen job. Later ordinary turns can run concurrently. */
+  baseline(request: number): CompactionPrefix | undefined {
+    const prior = this.previous;
+    if (!prior || prior.request !== request) return undefined;
+    return { request, fields: prior.fields, complete: prior.complete, messageCount: prior.messageCount,
+      hashes: prior.messages.map(message => message.hash) };
+  }
+
+  /** Observe a summary branch without advancing or clearing the conversation baseline. */
+  compaction(body: unknown, headers: HeadersInit | undefined, prior?: CompactionPrefix,
+    inputTokens?: number, previousSummaryInPrefix = false): number {
+    const request = ++this.sequence;
+    if (this.closed) return request;
+    const meta = { kind: "compaction-prefix", request, previousRequest: prior?.request ?? null,
+      previousInput: count(inputTokens), previousSummaryInPrefix };
+    try {
+      if (!prior || typeof body !== "string" || Buffer.byteLength(body) > MAX_BODY_BYTES) {
+        this.emit({ ...meta, inspected: false });
+        return request;
+      }
+      const { record, messageField, values } = parsePayload(body);
+      const fields = fingerprintRequest(record, messageField, value => this.digest(value), new Headers(headers));
+      let shared = 0;
+      while (shared < Math.min(prior.hashes.length, values.length) &&
+        prior.hashes[shared] === this.digest(values[shared]).hash) shared++;
+      const changed = changedFields(prior.fields, fields);
+      this.emit({ ...meta, inspected: true, complete: prior.complete && values.length <= MAX_MESSAGES,
+        previousMessages: prior.messageCount, sharedMessages: shared, messageCount: values.length,
+        toolsChanged: changed.includes("tools"), affinityChanged: changed.includes("affinity"), changed,
+        bodyBytes: Buffer.byteLength(body) });
+    } catch {
+      this.emit({ ...meta, inspected: false });
     }
     return request;
   }

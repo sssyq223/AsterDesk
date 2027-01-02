@@ -530,7 +530,7 @@ Rust storage boundary; OpenCode DCP is an AGPL-3.0 behavioral reference only,
 not a linked or copied dependency.
 
 Compaction follows Codex's window limits and rollover shape (ADR 0064, D459):
-the automatic hard boundary is 90% of the model context window, the model can
+the default hard boundary is 90% of the model context window, the model can
 request it through `new_context`, and every installed compaction adds a
 transcript row and raises one warning toast. AsterDesk additionally prepares
 the summary off the critical path at 80% of the raw window, capped at 95% of the
@@ -711,7 +711,33 @@ invalidate that request's trailing prefix. Installing a checkpoint removes the
 old window's reminder section before establishing the new baseline. Main and
 child agents use the same journal owner and checkpoint cleanup.
 
-The hard boundary follows Codex's default automatic-compaction limit: 90% of
+The `gpt-6.1-sol` binding with a configured 156,000-token window uses that
+window for background scheduling, retention and the live or restored context
+inspector. Display the actual count even above the window and cap the used
+percentage at 100%. Preparation starts at 124,800
+tokens. Provider requests and overflow detection use the separate 1,000,000-token
+capacity. Reserve the configured maximum output (at least 16,384 tokens) before
+sending. With 128,000 output tokens the blocking boundary is 872,000. While a
+summary is pending, crossing 156,000 leaves the chronological prefix intact.
+An explicit rollover, actual provider overflow or reaching the request boundary
+can still require a checkpoint. No stored binding is rewritten.
+
+For this split-window Responses binding, cached summaries reuse the ordinary
+parallel-tool setting and output ceiling when the full branch fits. The smaller
+summary target remains in the prompt. When the ordinary ceiling would exceed
+capacity, try the bounded summary allowance before falling back to text.
+Preserve the local SDK deadline and any explicit timeout header. Omit the
+SDK-generated timeout hint only when the original HTTP request lacked it.
+A summary never executes tools or advances the ordinary provider continuation.
+
+During an active tool loop, a background summary may end at the prior request's
+last tool result when its measured input is within one retention budget of
+current occupancy. Verify its durable ID, call ID and timestamp. Leave the
+new assistant call and results together in the live tail, and commit the
+earlier anchor so the next context includes the entire batch exactly once.
+Explicit rollovers and missing or mismatched boundaries retain the full cut.
+
+For bindings without a separate capacity, the hard boundary follows Codex's default automatic-compaction limit: 90% of
 the active model context window. A 16,384-token minimum headroom still applies
 to small windows because AsterDesk estimates message tokens before the provider
 serializes the fixed system/tool prompt; the floor is capped at half the
@@ -767,6 +793,10 @@ historical positions. Generated systems remain memory-only: restart establishes
 a fresh authoritative baseline from current configuration, never imported
 instruction/tool grants. Cached-summary requests preserve every exact system
 delta on the wire while excluding all of them from durable source lineage.
+When the first non-system message is the unchanged complete previous checkpoint,
+the cached suffix references it once by position. The next summary still replaces
+the whole checkpoint. Keep the inline copy when that evidence is missing or
+transformed and on the independent text path.
 Ordinary `openai-responses` bindings default to chronological standard
 system/developer input messages. Directory-rule replacements and removals retain
 their named-section semantics without rewriting earlier input items. Explicit
@@ -2650,7 +2680,11 @@ Inspection accepts only string JSON bodies up to 16 MiB with `messages`,
 retained. Longer comparisons are explicitly incomplete. Unsupported bodies
 reset the prior snapshot and emit `inspected: false`; sink failure or stderr
 backpressure never blocks the request. Disabled diagnostics allocate no
-snapshot/key and do not parse bodies. WebSocket requests, compaction,
+snapshot/key and do not parse bodies. Cached summary HTTP attempts emit `compaction-prefix`
+against the frozen ordinary request. Report the shared message count, source
+input usage, whether the previous summary was referenced in the prefix and
+changed field groups including parallel tool options. Correlate summary usage
+by request number without advancing the ordinary baseline. WebSockets, text summaries,
 predictions and child streams are outside this observer's scope. A common
 message prefix does not imply a common provider cache prefix when tools or
 other top-level request fields change.

@@ -18,6 +18,14 @@ import {
   settleStoppedAssistantMetrics,
 } from "../src/lib/context-usage.ts";
 
+test("the inspector uses the working window and keeps actual token counts above it", () => {
+  const usage = { inputTokens: 76_100, outputTokens: 0, totalTokens: 76_100 };
+  assert.equal(calculateContextUsage(usage, 156_000, 76_100).usedPercent, 49);
+  const over = calculateContextUsage(usage, 156_000, 162_000);
+  assert.equal(over.usedPercent, 100);
+  assert.equal(over.usedTokens, 162_000);
+});
+
 test("a non-empty checkpoint never renders as zero percent", () => {
   const context = calculateContextUsage(
     { inputTokens: 800, outputTokens: 200, totalTokens: 1_000 },

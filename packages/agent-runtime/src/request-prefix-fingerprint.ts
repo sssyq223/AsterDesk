@@ -14,12 +14,14 @@ const MESSAGE_FIELDS = ["role", "type", "content", "parts", "output", "arguments
 const REQUEST_GROUPS = {
   model: ["model"],
   instructions: ["system", "instructions", "systemInstruction"],
-  tools: ["tools", "functions", "function_call", "tool_choice", "parallel_tool_calls"],
+  tools: ["tools", "functions", "function_call", "tool_choice"],
+  parallelTools: ["parallel_tool_calls"],
   affinity: ["prompt_cache_key", "prompt_cache_retention", "prompt_cache_options", "cache_control", "cachedContent", "safety_identifier", "user"],
   service: ["service_tier"],
   reasoning: ["reasoning", "reasoning_effort", "thinking"],
   sampling: ["temperature", "top_p", "top_k", "seed", "presence_penalty", "frequency_penalty", "logit_bias"],
-  output: ["text", "response_format", "max_output_tokens", "max_tokens", "max_completion_tokens", "generationConfig"],
+  output: ["text", "response_format", "generationConfig"],
+  outputLimit: ["max_output_tokens", "max_tokens", "max_completion_tokens"],
   continuation: ["previous_response_id", "conversation", "store", "truncation"],
   stream: ["stream", "stream_options", "include"],
 } as const;
@@ -72,12 +74,14 @@ export function fingerprintRequest(record: Record<string, unknown>, messageField
   const auth: [string, string][] = [], routing: [string, string][] = [], other: [string, string][] = [];
   for (const entry of headers ?? []) {
     const name = entry[0].toLowerCase();
+    if (name === "x-stainless-timeout") continue;
     const group = ["authorization", "api-key", "x-api-key", "cookie"].includes(name) ? auth
       : ["session_id", "x-session-id", "x-opencode-session-id", "openai-beta", "openai-organization", "openai-project"].includes(name) ? routing : other;
     group.push(entry);
   }
   fields.headerAuth = digest(auth.sort());
   fields.headerRouting = digest(routing.sort());
+  fields.sdkTimeout = digest(headers?.get("x-stainless-timeout") ?? null);
   fields.headerOther = digest(other.sort());
   return fields;
 }

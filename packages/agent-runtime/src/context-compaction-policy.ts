@@ -76,8 +76,9 @@ export const CONTEXT_REMINDER_RATIO = 0.15;
 /** Close enough to the boundary that the next turn is likely to cross it. */
 export const CONTEXT_FALLBACK_REMINDER_TOKENS = 2_000;
 /** Preserve the early safety margin on small windows with a large reserve floor. */
-export function backgroundCompactionLimit({ hardLimit, requestHeadroom }: ContextBudget): number {
-  return Math.floor(Math.min((hardLimit + requestHeadroom) * 0.8, hardLimit * 0.95));
+export function backgroundCompactionLimit({ hardLimit, requestHeadroom, compactionWindow }: ContextBudget): number {
+  const window = compactionWindow ?? (hardLimit + requestHeadroom);
+  return Math.floor(Math.min(window * 0.8, hardLimit * 0.95));
 }
 /** A failed background summary already used the provider's bounded retries. */
 export const BACKGROUND_COMPACTION_RETRY_BASE_MS = 5_000;
@@ -109,6 +110,8 @@ export function contextFallbackReminder(): string {
  * Pending background preparation never authorizes request-local trimming.
  */
 export type ContextBudget = {
+  /** Optional working window for scheduling summaries independently of provider capacity. */
+  compactionWindow?: number;
   /** Estimated tokens in the reconstructed model context. */
   tokens: number;
   /** Point where an uncompacted provider request is no longer allowed. */
@@ -124,8 +127,20 @@ export function budgetWithRequest(budget: ContextBudget, messages: AgentMessage[
   return { ...budget, tokens: Math.max(budget.tokens, estimateContextTokens(messages).tokens) };
 }
 
+function automaticLimit(window: number): number {
+  const reserve = Math.min(COMPACTION_RESERVE_FLOOR_TOKENS, Math.max(1, Math.floor(window * 0.5)));
+  return Math.max(1, Math.min(Math.floor(window * COMPACTION_AUTO_LIMIT_RATIO), window - reserve));
+}
+
+/** Summary input may use provider capacity, but the output should stay compact. */
+export function summaryBudget(budget: ContextBudget): ContextBudget {
+  if (budget.compactionWindow === undefined) return budget;
+  const requestHeadroom = budget.compactionWindow - automaticLimit(budget.compactionWindow);
+  return { ...budget, hardLimit: budget.hardLimit + budget.requestHeadroom - requestHeadroom, requestHeadroom };
+}
+
 export function contextBudget(
-  model: { contextWindow: number },
+  model: { contextWindow: number; compactionWindow?: number; maxTokens?: number },
   messages: AgentMessage[],
   scope: "durable" | "request" = "durable",
 ): ContextBudget {
@@ -133,33 +148,22 @@ export function contextBudget(
     1,
     Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW),
   );
-  const reserveFloor = Math.min(
-    COMPACTION_RESERVE_FLOOR_TOKENS,
-    Math.max(1, Math.floor(contextWindow * 0.5)),
-  );
-  // Codex clamps automatic compaction to 90% of the model window rather
-  // than subtracting the model's maximum possible output. A 128K output cap
-  // is a capability ceiling, not the amount every response reserves; using
-  // it here made a 315K model compact at 75%. Our estimator does not include
-  // every fixed system/tool token, so the 16K floor remains for small models.
-  const codexAutoCompactLimit = Math.max(
-    1,
-    Math.floor(contextWindow * COMPACTION_AUTO_LIMIT_RATIO),
-  );
-  const hardLimit = Math.max(
-    1,
-    Math.min(codexAutoCompactLimit, contextWindow - reserveFloor),
-  );
+  const compactionWindow = model.compactionWindow;
+  const retentionLimit = automaticLimit(compactionWindow ?? contextWindow);
+  // A separate capacity protects the entire request, including its output.
+  // The smaller working window still governs scheduling and summary size.
+  const hardLimit = compactionWindow === undefined ? retentionLimit
+    : Math.max(1, contextWindow - Math.max(COMPACTION_RESERVE_FLOOR_TOKENS, model.maxTokens ?? 0));
   const requestHeadroom = Math.max(0, contextWindow - hardLimit);
   const keepRecentTokens = Math.min(
     Math.max(
       COMPACTION_MIN_KEEP_RECENT_TOKENS,
       Math.min(
         COMPACTION_MAX_KEEP_RECENT_TOKENS,
-        Math.floor(hardLimit * COMPACTION_KEEP_RECENT_RATIO),
+        Math.floor(retentionLimit * COMPACTION_KEEP_RECENT_RATIO),
       ),
     ),
-    Math.max(1, Math.floor(hardLimit * 0.5)),
+    Math.max(1, Math.floor(retentionLimit * 0.5)),
   );
   return {
     tokens:
@@ -167,6 +171,7 @@ export function contextBudget(
         ? estimateDurableContextTokens(messages)
         : estimateContextTokens(messages).tokens,
     hardLimit,
+    ...(compactionWindow === undefined ? {} : { compactionWindow }),
     requestHeadroom,
     keepRecentTokens,
   };

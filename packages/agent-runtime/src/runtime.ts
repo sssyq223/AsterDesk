@@ -185,6 +185,7 @@ import {
 import {
   apiBindingForProviderModel,
   buildProviderModel,
+  displayContextWindow,
   copilotRequestHeaders,
   createExtensionAgentModels,
   createProviderModels,
@@ -1860,11 +1861,17 @@ export class DesktopAgentRuntime {
         progress: boundary ? this.compactionPresentation.begin(boundary) : undefined,
         diagnostics: this.compactionDiagnosticSnapshot() });
     },
+    reportBoundaryWait: (durable, effective, limit, requested) => {
+      process.stderr.write(
+        `[agent-runtime] waiting for background compaction (session=${this.sessionId} durable=${durable} effective=${effective} limit=${limit} requested=${requested})\n`,
+      );
+    },
     beginForeground: (reason) => {
       const previous = this.agentActivity;
-      this.setAgentActivity({ phase: "compacting", since: Date.now(), reason });
+      const activity = { phase: "compacting" as const, since: Date.now(), reason };
+      this.setAgentActivity(activity);
       return () => {
-        if (this.agentActivity?.phase !== "compacting") return;
+        if (this.agentActivity !== activity) return;
         if (previous && previous.phase !== "compacting") this.setAgentActivity(previous);
         else this.clearAgentActivity();
       };
@@ -2051,11 +2058,15 @@ export class DesktopAgentRuntime {
                   if (binding.provider.authKind === "none" && headers.get("authorization") === "Bearer asterdesk-no-auth") {
                     headers.delete("authorization");
                   }
+                  if (capturedRequest?.responses) capturedRequest.responses.timeoutHeader = headers.has("x-stainless-timeout");
                   diagnosticRequest = this.requestPrefixDiagnostics?.request(init?.body,
                     [binding.provider.id, m.api, m.id, m.baseUrl], {
                       mode: this.mode, activeTools: this.activeDeferredToolNames.size,
                       generation: this.usageRequestGeneration, reduction: this.requestContextDiagnostics,
                     }, headers);
+                  if (capturedRequest && diagnosticRequest !== undefined) {
+                    capturedRequest.prefix = this.requestPrefixDiagnostics?.baseline(diagnosticRequest);
+                  }
                   return (options?.fetch ?? globalThis.fetch)(input, { ...init, headers });
                 },
                 (response, requestBytes, failure) => {
@@ -2077,10 +2088,14 @@ export class DesktopAgentRuntime {
               ),
               onPayload: async (payload, payloadModel) => {
                 const base = await options?.onPayload?.(payload, payloadModel);
-                return enableParallelToolCalls(
-                  base ?? payload,
-                  payloadModel as Model<Api>,
-                );
+                const outgoing = enableParallelToolCalls(base ?? payload, payloadModel as Model<Api>);
+                if (capturedRequest && m.api === "openai-responses" && "compactionWindow" in m &&
+                    isRecord(outgoing) && typeof outgoing.max_output_tokens === "number") {
+                  capturedRequest.responses = { maxOutput: outgoing.max_output_tokens,
+                    throughMessageId: this.assistantCoordinator ? undefined : this.fullEntries.at(-1)?.id,
+                    parallelTools: typeof outgoing.parallel_tool_calls === "boolean" ? outgoing.parallel_tool_calls : undefined };
+                }
+                return outgoing;
               },
               onResponse: async (response, responseModel) => {
                 this.providerResponseStatus = response.status;
@@ -7143,6 +7158,7 @@ export class DesktopAgentRuntime {
   private checkpointInput(snapshot?: CompactionSnapshot, assistantCompactionContext?: string, assistantProfileContext?: AssistantProfileContext): ContextCheckpointInput {
     const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
+      diagnostics: this.requestPrefixDiagnostics,
       entries: snapshot?.entries ?? this.entriesWithCompaction(),
       budget: this.contextBudget(buildSessionContext(
         snapshot?.entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity(),
@@ -9351,7 +9367,7 @@ export class DesktopAgentRuntime {
       currentTurnId: this.turnId,
       ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
       modelId: this.provider.modelId,
-      contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
+      contextWindow: displayContextWindow(this.model),
       contextTokens,
       ...this.contextUsageDisplay,
       contextImageCount: countContextImages(messages),
@@ -9650,7 +9666,7 @@ export function estimateRestoredContext(
     ...restoredUsageDisplay(history, checkpoint, provider, model),
     contextTokens: estimateDurableContextTokens(messages),
     contextImageCount: countContextImages(messages),
-    contextWindow: Math.max(1, Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW)),
+    contextWindow: displayContextWindow(model),
     contextGeneration: checkpoint ? checkpointGeneration(checkpoint.details) : 0,
   };
 }

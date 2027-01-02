@@ -3,10 +3,10 @@ import { Agent, type PrepareNextTurnContext } from "@earendil-works/pi-agent-cor
 import { DEFAULT_CONTEXT_STRATEGY } from "@asterdesk/shared";
 import { type MessageEntry } from "./pi-runtime-types.js";
 import type { AgentEventEnvelope, ContextCompactionProgress, ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
-import { DesktopAgentRuntime } from "./runtime.js";
+import { DesktopAgentRuntime, estimateRestoredContext } from "./runtime.js";
 import { SubagentContext } from "./subagent-context.js";
 import { TrustedExtensionRunner } from "./extensions/runner.js";
-import { backgroundCompactionLimit, contextBudget } from "./context-compaction-policy.js";
+import { backgroundCompactionLimit, contextBudget, summaryBudget } from "./context-compaction-policy.js";
 import { ContextCompactionController } from "./context-compaction.js";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { buildProviderModel, createProviderModels, type RuntimeProviderConfig } from "./provider-binding.js";
@@ -41,11 +41,13 @@ function actor(kind: "main" | "child", options: {
   summary?: () => Promise<Response>; profile?: () => Promise<Response>; persist?: () => Promise<void>; assistant?: boolean; input?: string;
   reconcile?: (params: unknown) => Promise<unknown>;
   progressSave?: (progress: ContextCompactionProgress) => Promise<void>;
-  contextStrategy?: string;
+  compaction?: ContextCompactionRecord;
+  contextStrategy?: string; window?: number; projectRules?: string; modelId?: string; apiStyle?: string; maxTokens?: number;
 } = {}) {
-  const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId: "model", apiKey: "fixture-only",
-    apiStyle: "openai-chat", authKind: "api_key_and_base_url", baseUrl: "https://fixture.invalid/v1", supportsReasoning: false,
-    supportedThinkingLevels: ["off"], modelConfig: { ...genericModelConfig("model", "https://fixture.invalid/v1"), contextWindow: 32_000, maxTokens: 4_000 } };
+  const modelId = options.modelId ?? "model";
+  const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId, apiKey: "fixture-only",
+    apiStyle: options.apiStyle ?? "openai-chat", authKind: "api_key_and_base_url", baseUrl: "https://fixture.invalid/v1", supportsReasoning: false,
+    supportedThinkingLevels: ["off"], modelConfig: { ...genericModelConfig(modelId, "https://fixture.invalid/v1"), contextWindow: options.window ?? 32_000, maxTokens: options.maxTokens ?? 4_000 } };
   const model = buildProviderModel(provider);
   const entries: MessageEntry[] = [];
   entries.push(delegateEntry(entries, "input", { role: "user", content: "Preserve goal", timestamp: 1 }));
@@ -71,9 +73,12 @@ function actor(kind: "main" | "child", options: {
   const history: UiMessage[] = [{ id: "input", role: "user", content: options.input ?? "Preserve goal", createdAt: "2026-10-01T00:00:00Z" },
     { id: "evidence", role: "assistant", content: "x".repeat(62_000), status: "complete", createdAt: "2026-10-01T00:00:01Z" }];
   const runtime = new DesktopAgentRuntime({ sessionId: "fixture-session", mode: "agent", provider, thinkingLevel: "off", history,
-    assistantCoordinator: options.assistant, assistantHistoryRecall: options.assistant, contextStrategy: options.contextStrategy,
+    compaction: options.compaction, assistantCoordinator: options.assistant, assistantHistoryRecall: options.assistant, contextStrategy: options.contextStrategy,
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     host: { onNotification: () => () => {}, call: async <T = unknown>(method: string, params?: unknown) => {
+      if (method === "project.instructions.resolve" && options.projectRules) {
+        return { entries: [{ source: "AGENTS.md", content: options.projectRules }] } as T;
+      }
       if (method === "memory.compactionReconcile") return await options.reconcile?.(params) as T;
       if (method === "session.setCompactionProgress") {
         const progress = (params as { progress: ContextCompactionProgress }).progress;
@@ -463,6 +468,208 @@ it.each([
   expect(budget.hardLimit).toBe(hardLimit);
 });
 
+function writeCallResponse(input: number) {
+  const tool = { index: 0, id: "write", type: "function", function: { name: "Write",
+    arguments: JSON.stringify({ path: "/fixture/new.ts", content: "fixture" }) } };
+  const chunks = [
+    { choices: [{ index: 0, delta: { role: "assistant", tool_calls: [tool] }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+      usage: { prompt_tokens: input, completion_tokens: 93, total_tokens: input + 93 } },
+  ];
+  return new Response(
+    chunks.map(chunk => "data: " + JSON.stringify(chunk) + "\n\n").join("") + "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+function responsesReply(round: number, input = round === 1 ? 122_913 : 162_000) {
+  const item = round === 2 ? { type: "function_call", id: "fc-search", call_id: "call-search", name: "ToolSearch",
+    arguments: JSON.stringify({ query: "Write" }), status: "completed" } : round === 1 ? { type: "function_call", id: "fc-write", call_id: "call-write", name: "Write",
+    arguments: JSON.stringify({ path: "/fixture/new.ts", content: "fixture" }), status: "completed" }
+    : { type: "message", id: "msg-done", role: "assistant", status: "completed",
+      content: [{ type: "output_text", text: "Rules reviewed.", annotations: [] }] };
+  const events = [
+    { type: "response.created", response: { id: "resp-test", status: "in_progress", output: [] } },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "", status: "in_progress" } },
+    { type: "response.output_item.done", output_index: 0, item },
+    { type: "response.completed", response: { id: "resp-test", status: "completed", output: [item],
+      usage: { input_tokens: input, output_tokens: 93, total_tokens: input + 93, input_tokens_details: { cached_tokens: 100 } } } },
+  ];
+  return new Response(events.map(event => "event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n").join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+it("keeps the full wire prefix above the working window while the 1M model is summarizing", async () => {
+  const summary = deferred<Response>();
+  vi.stubEnv("ASTERDESK_REQUEST_DIAGNOSTICS", "1");
+  const lines: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation(chunk => { lines.push(String(chunk)); return true; });
+  const prior = "UNIQUE_EARLIER_CHECKPOINT";
+  const f = actor("main", { modelId: "gpt-6.1-sol", apiStyle: "responses", window: 156_000, maxTokens: 128_000,
+    projectRules: "r".repeat(32_209), compaction: { id: "checkpoint", summary: prior, tokensBefore: 130_000,
+      throughMessageId: "input", createdAt: "2026-10-01T00:00:00Z" } });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  const budget = contextBudget(f.model, []);
+  expect(backgroundCompactionLimit(budget)).toBe(124_800);
+  expect(f.model.contextWindow).toBe(1_000_000);
+  expect(f.runtime.getStatus().contextWindow).toBe(156_000);
+  expect(estimateRestoredContext([], undefined, f.provider).contextWindow).toBe(156_000);
+  expect(budget.hardLimit).toBe(872_000);
+  expect(budget.keepRecentTokens).toBe(13_961);
+  expect(summaryBudget(budget).requestHeadroom).toBe(16_384);
+  const transport = vi.mocked(globalThis.fetch);
+  let summaryBody = "";
+  let normalHeaders: Headers | undefined;
+  let summaryHeaders: Headers | undefined;
+  const requests: { input: unknown[]; tools: unknown[] }[] = [];
+  transport.mockImplementation(async (_url, init) => {
+    const body = String(init?.body);
+    if (body.includes("Summarize the conversation messages above")) {
+      summaryHeaders = new Headers(init?.headers);
+      summaryBody = body;
+      return summary.promise;
+    }
+    normalHeaders ??= new Headers(init?.headers);
+    requests.push(JSON.parse(body));
+    return responsesReply(requests.length);
+  });
+  try {
+    await f.runtime.prompt("Write the fixture after reviewing its rules.");
+    expect(f.controller.backgroundCompaction).toBeDefined();
+    expect(f.controller.backgroundCompaction?.result).toBeUndefined();
+    expect(f.writes).toHaveLength(0);
+    expect(requests).toHaveLength(3);
+    const { input: prefix, ...ordinary } = requests[0];
+    const { input: branchInput, ...summaryOptions } = JSON.parse(summaryBody);
+    expect(ordinary).toMatchObject({ max_output_tokens: 128_000, parallel_tool_calls: true });
+    expect(summaryOptions).toEqual(ordinary);
+    expect(summaryHeaders).toBeDefined();
+    expect([...(summaryHeaders ?? [])]).toEqual([...(normalHeaders ?? [])]);
+    expect(branchInput.slice(0, prefix.length)).toEqual(prefix);
+    expect(summaryBody.split(prior)).toHaveLength(2);
+    for (const [index, next] of requests.slice(1).entries()) {
+      const before = requests[index];
+      expect(next.input.slice(0, before.input.length)).toEqual(before.input);
+      expect(next.tools).toEqual(before.tools);
+    }
+    expect(JSON.stringify(requests[2].input)).toContain("asterdesk-instruction-review:");
+    expect(f.events?.some(event => event.type === "error")).toBe(false);
+    expect(f.events?.some(event => event.type === "status" && event.status.activity?.phase === "compacting")).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+    summary.resolve(responsesReply(3));
+    await f.controller.backgroundCompaction?.promise;
+  }
+  const records = lines.filter(line => line.startsWith("[agent-runtime] request-prefix "))
+    .map(line => JSON.parse(line.slice(line.indexOf("{"))));
+  const branch = records.find(record => record.kind === "compaction-prefix");
+  expect(branch).toMatchObject({ inspected: true, complete: true, sharedMessages: requests[0].input.length,
+    previousMessages: requests[0].input.length, previousRequest: 1, previousSummaryInPrefix: true, toolsChanged: false, affinityChanged: false });
+  expect(records).toContainEqual(expect.objectContaining({ kind: "usage", request: branch.request, cacheRead: 100 }));
+  expect(lines.join("")).not.toContain("Write the fixture");
+  expect(lines.join("")).not.toContain(prior);
+  expect(branch.changed).toEqual([]);
+  expect(records.filter(record => record.kind === "request").at(-1).comparison.previousRequest)
+    .toBe(records.filter(record => record.kind === "request")[1].request);
+});
+
+it("keeps the newest tool batch live when the prior Responses input already covers the checkpoint", async () => {
+  const summary = deferred<Response>();
+  const f = actor("main", { modelId: "gpt-6.1-sol", apiStyle: "responses", window: 156_000, maxTokens: 128_000,
+    projectRules: "r".repeat(32_209) });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  const requests: unknown[][] = [];
+  let branch: unknown[] = [];
+  vi.mocked(globalThis.fetch).mockImplementation(async (_url, init) => {
+    const body = String(init?.body);
+    if (body.includes("Summarize the conversation messages above")) {
+      branch = JSON.parse(body).input;
+      return summary.promise;
+    }
+    requests.push(JSON.parse(body).input);
+    if (requests.length === 1) return responsesReply(2, 105_000);
+    if (requests.length === 2) return responsesReply(1, 121_356);
+    return responsesReply(3, 131_000);
+  });
+  try {
+    await f.runtime.prompt("Find the tool, then review the project rules before writing.");
+    expect(requests).toHaveLength(3);
+    expect(branch.slice(0, -1)).toEqual(requests[1]);
+    expect(JSON.stringify(branch)).not.toContain("asterdesk-instruction-review:");
+    expect(JSON.stringify(requests[2])).toContain("asterdesk-instruction-review:");
+  } finally {
+    summary.resolve(responsesReply(3));
+    await f.controller.backgroundCompaction?.promise;
+  }
+  expect(await f.controller.installBackgroundCompactionIfReady(false)).toBe(true);
+  const next = await f.controller.prepareNextTurnWithoutExtensions(turn);
+  expect(JSON.stringify(next.context?.messages)).toContain("asterdesk-instruction-review:");
+  expect(next.context?.messages.filter(m => m.role === "toolResult" && m.toolName === "Write")).toHaveLength(1);
+});
+
+it("holds a pending summary at the 1M provider boundary and releases the wait on cancellation", async () => {
+  const summary = deferred<Response>();
+  const f = actor("main", { modelId: "gpt-6.1-sol", window: 156_000, maxTokens: 128_000, summary: () => summary.promise });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  const append = (tokens: number) => f.entries.push(delegateEntry(f.entries, String(tokens), {
+    role: "assistant", content: [{ type: "text", text: "fixture" }], api: f.model.api,
+    provider: f.model.provider, model: f.model.id, stopReason: "stop", timestamp: tokens,
+    usage: { ...usage, input: tokens, totalTokens: tokens },
+  }));
+  append(130_000);
+  f.controller.maybeStartBackgroundCompaction();
+  const job = f.controller.backgroundCompaction;
+  expect(job).toBeDefined();
+  append(872_000);
+  const stop = new AbortController();
+  const pending = f.controller.prepareNextTurnWithoutExtensions(turn, stop.signal);
+  const activity = f.runtime.getStatus().activity;
+  stop.abort();
+  await expect(pending).rejects.toThrow();
+  summary.resolve(response());
+  await job?.promise;
+  expect(activity?.phase).toBe("compacting");
+  expect(f.runtime.getStatus().activity).toBeUndefined();
+  expect(f.writes).toHaveLength(0);
+});
+
+it("shows a blocking wait when new project instructions push a tool continuation over the request limit", async () => {
+  const f = actor("main", { window: 156_000, projectRules: "r".repeat(32_209) });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  vi.mocked(globalThis.fetch).mockResolvedValueOnce(writeCallResponse(122_913));
+  await f.runtime.prompt("Write the fixture after reviewing its rules.");
+  const start = f.events?.find(event => event.type === "compaction_start");
+  expect(start).toMatchObject({ background: true, diagnostics: { contextUnits: 131_184, hardLimitUnits: 139_616 } });
+  const phases = f.events?.flatMap(event => event.type === "status" ? [event.status.activity?.phase] : []) ?? [];
+  expect(phases).toContain("compacting");
+  expect(phases.slice(phases.indexOf("compacting") + 1)).toContain("waiting-model");
+  expect(f.writes).toHaveLength(1);
+  expect(f.runtime.getStatus().activity).toBeUndefined();
+});
+
+it("continues a 156k window after a large tool result while the background summary is pending", async () => {
+  const summary = deferred<Response>();
+  const f = actor("main", { window: 156_000, summary: () => summary.promise });
+  f.entries.push(delegateEntry(f.entries, "call", { role: "assistant", content: [
+    { type: "toolCall", id: "shell", name: "Bash", arguments: {} },
+  ], api: f.model.api, provider: f.model.provider, model: f.model.id, stopReason: "toolUse",
+    usage: { ...usage, input: 41_209, cacheRead: 81_704, output: 93, totalTokens: 123_006 }, timestamp: 3 }));
+  f.entries.push(delegateEntry(f.entries, "result", { role: "toolResult", toolName: "Bash", toolCallId: "shell",
+    content: [{ type: "text", text: "x".repeat(32_709) }], isError: true, timestamp: 4 }));
+  f.controller.maybeStartBackgroundCompaction("active_turn");
+  const job = f.controller.backgroundCompaction;
+  try {
+    expect(job).toBeDefined();
+    const next = await f.controller.prepareNextTurnWithoutExtensions({ message: { stopReason: "toolUse" } });
+    expect(next.context?.messages).toContainEqual(expect.objectContaining({ toolCallId: "shell" }));
+    expect(f.runtime?.getStatus().activity?.phase).not.toBe("compacting");
+    expect(job?.result).toBeUndefined();
+  } finally {
+    summary.resolve(response());
+    await job?.promise;
+  }
+});
+
 describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kind) => {
   it("waits for the pending checkpoint at the hard boundary and preserves the live reasoning/tool tail", async () => {
     const entered = deferred<void>(), summary = deferred<Response>();
@@ -481,6 +688,7 @@ describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kin
     const install = vi.spyOn(f.controller, "installBackgroundCompactionIfReady");
     let settled = false;
     const pending = f.controller.prepareNextTurnWithoutExtensions(turn).then(result => { settled = true; return result; });
+    const waiting = f.runtime?.getStatus().activity;
     try {
       expect(install).toHaveBeenCalledWith(true, undefined);
       expect(settled).toBe(false);
@@ -488,6 +696,10 @@ describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kin
     } finally { summary.resolve(response()); }
     const result = await pending;
     expect(f.writes).toHaveLength(1);
+    if (f.runtime) {
+      expect(waiting?.phase).toBe("compacting");
+      expect(f.runtime.getStatus().activity).toBeUndefined();
+    }
     expect(f.checkpoint()?.throughMessageId).toBe("evidence");
     expect(JSON.stringify(result.context?.messages)).toContain(tailThinking);
     expect(result.context?.messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "live-read",

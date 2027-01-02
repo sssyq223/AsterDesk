@@ -178,7 +178,8 @@ Bodies over 16 MiB, non-string bodies and unsupported arrays reset comparison.
 At most 4,096 message fingerprints are retained; longer comparisons are marked
 incomplete and never invent a first changed index outside the observed range.
 Different provider/API/model/endpoint identities restart the comparison.
-Only main-runtime HTTP requests are covered: WebSockets, compaction, prediction
+Main HTTP turns and cached summary branches are covered. A branch compares
+against its captured source even after later turns. WebSockets, text summaries, prediction
 and child-agent streams are outside scope. Missing diagnostic records must not
 be interpreted as unchanged requests. Final usage points to the last HTTP
 attempt; failed earlier attempts may have no usage.

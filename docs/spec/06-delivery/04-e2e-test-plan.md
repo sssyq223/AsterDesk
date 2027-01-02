@@ -129,6 +129,24 @@ identity/ownership checks, workspace generations, revocation and late results.
   main/child boundary waits, prompt preflight and live-tail preservation. No live provider
   cache-hit percentage is inferred from these fixtures.
 
+### E2E-REQUEST-cached-summary-prefix
+
+- Compare every non-input Responses field and the final HTTP headers for a
+  split-window ordinary request and its cached branch. Distinguish parallel
+  tools, SDK timeout hints and output ceilings. Verify configured timeouts
+  survive and a tighter window falls back to the smaller output allowance.
+- Trigger preparation with a large tool result after a previous tool round.
+  When eligible, verify only the summary instruction follows the captured
+  prefix and the new result survives installation exactly once.
+
+- Restore a checkpoint and trigger background compaction with a synthetic
+  Responses endpoint. Verify one copy of the checkpoint and an unchanged
+  prefix. Change the projected copy and verify the inline fallback.
+- Hold the summary while another turn completes. Compare the summary with its
+  frozen baseline, check cache affinity, tools and parallel options separately,
+  correlate usage and ensure the next ordinary comparison skips the branch.
+  No fixture secrets, message text or header values may appear in diagnostics.
+
 ### E2E-REQUEST-prefix-diagnostics
 
 - **Preconditions**: Build/bundle the runtime. Use `scripts/e2e-exec.mjs` with
@@ -1056,6 +1074,16 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   The latest compaction row must already split the correct activity group.
   Release the detail response and check the same row gains its summary without
   duplication. Repeat with a legacy checkpoint and a resumed launch.
+- Run the 156,000-token `gpt-6.1-sol` Responses fixture with a pending
+  summary. Check 76,100 displays as 49% of 156,000 both live and on restore.
+  Above 156,000, keep the actual count and cap the ring at 100%.
+  Cross 156,000 after project review and continue the tool loop.
+  Compare the serialized input prefix and tools on each request. With 128,000
+  reserved for output, verify a cancellable wait at 872,000. Repeat with a
+  single-window model to check that its original request guard still applies.
+- Below the hard boundary, verify a tool continuation proceeds with a pending
+  summary unless a new window was explicitly requested. At a blocking boundary,
+  verify a single compacting row without a simultaneous preparing label.
 - Hold background summary generation at a hard boundary and Stop. Repeat while
   checkpoint persistence is pending and while disabling or changing models.
   Stop must release waits; late work must not activate or make another request.

@@ -290,7 +290,12 @@ No body, headers, credentials, cache key or session identifier is logged.
 Keys are ephemeral and comparisons do not cross runtime/provider identities.
 The previous request retains at most 4,096 message fingerprints. Bodies over
 16 MiB, non-string bodies and unsupported shapes reset the comparison. This
-does not capture WebSocket traffic, compaction requests, predictions or child
+also compares cached summary HTTP calls against their own frozen source without
+advancing the ordinary request baseline. A `compaction-prefix` record links to
+the source request and the summary usage by runtime and request number.
+The changed groups distinguish `parallelTools`, `outputLimit` and `sdkTimeout`
+from tool definitions, response formats and other HTTP headers. It
+does not capture WebSocket traffic, text-only summaries, predictions or child
 agent requests. Missing records are not evidence of a stable prefix.
 
 `node scripts/probe-request-cache-compat.mjs --live` accepts the same resolved

@@ -1,3 +1,4 @@
+import type { CompactionPrefix, RequestPrefixDiagnostics } from "./request-prefix-diagnostics.js";
 import { isDeepStrictEqual } from "node:util";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { imageContextJsonSize } from "./image-context-size.js";
@@ -22,6 +23,8 @@ export type CompactionRequestSnapshot = {
   identity: string;
   /** Input occupancy of this exact normal request, not historical usage. */
   inputTokens?: number;
+  prefix?: CompactionPrefix;
+  responses?: { maxOutput: number; parallelTools?: boolean; timeoutHeader?: boolean; throughMessageId?: string };
   context: Context;
   /** Unreduced source lineage, paired with the exact sent context. */
   sourceMessages: Context["messages"];
@@ -64,6 +67,7 @@ export function captureCompactionRequest(
 }
 
 export type CachedSummaryPlan = {
+  previousSummaryInPrefix?: boolean;
   context: Context;
   options: SimpleStreamOptions;
 };
@@ -109,6 +113,8 @@ export async function planCachedSummary(input: {
   /** Frozen, converted messages at the compaction boundary, never live state. */
   messages: Context["messages"];
   preparation: CompactionPreparation;
+  /** Only the context builder can attest that history begins with a checkpoint. */
+  checkpointAtStart?: string;
   instructions: string;
   contextWindow: number;
 }): Promise<CachedSummaryDecision> {
@@ -124,12 +130,24 @@ export async function planCachedSummary(input: {
     // shortened tool/thinking payload. Unknown extension rewrites fail closed.
     return { fallbackReason: "snapshot_prefix_mismatch" };
   }
+  // A reduced or transformed snapshot can differ from its durable lineage.
+  // Never drop the inline copy unless the full checkpoint survives on the wire.
+  const previous = input.preparation.previousSummary;
+  const first = snapshot.context.messages.find(message => message.role !== "system");
+  const previousSummaryInPrefix = !!previous && previous === input.checkpointAtStart &&
+    first?.role === "user" && isDeepStrictEqual(first, source[0]) &&
+    (typeof first.content === "string" ? first.content.includes(previous)
+      : first.content.some(block => block.type === "text" && block.text.includes(previous)));
   const template = summaryRequest([], input.model, input.preparation.settings.reserveTokens, {
+    previousSummaryInPrefix,
     customInstructions: input.instructions,
     previousSummary: input.preparation.previousSummary,
   });
+  const ordinary = input.model.api === "openai-responses" ? snapshot.responses : undefined;
+  const summaryLimit = template.options.maxTokens ?? input.model.maxTokens;
   const suffix = [
     template.context.systemPrompt,
+    ...(ordinary ? [`Keep the replacement checkpoint concise. Aim for fewer than ${summaryLimit} output tokens.`] : []),
     "Summarize the conversation messages above. The empty conversation envelope below is only a format template; the history is above, not missing. Use any previous summary as evidence for the replacement checkpoint. Only write the summary; do not call or execute any tools, and do not continue the task.",
     ...template.context.messages.flatMap((message) => typeof message.content === "string"
       ? [message.content]
@@ -143,13 +161,24 @@ export async function planCachedSummary(input: {
       { role: "user", content: [{ type: "text", text: suffix }], timestamp: Date.now() },
     ],
   };
-  const maxTokens = template.options.maxTokens ?? input.model.maxTokens;
-  if (!requestBranchFits(snapshot, context, maxTokens, input.contextWindow)) {
+  // Matching the ordinary ceiling must never turn a viable branch into a fallback.
+  const preferred = ordinary && Number.isSafeInteger(ordinary.maxOutput) &&
+    ordinary.maxOutput > 0 && ordinary.maxOutput <= input.model.maxTokens ? ordinary.maxOutput : summaryLimit;
+  const maxTokens = preferred !== summaryLimit && requestBranchFits(snapshot, context, preferred, input.contextWindow)
+    ? preferred : summaryLimit;
+  if (maxTokens === summaryLimit && !requestBranchFits(snapshot, context, maxTokens, input.contextWindow)) {
     return { fallbackReason: "insufficient_capacity" };
   }
   return { plan: {
+    previousSummaryInPrefix,
     context,
-    options: { ...snapshot.options, maxTokens },
+    options: { ...snapshot.options, maxTokens,
+      ...(ordinary?.parallelTools !== undefined ? { onPayload: (payload: unknown) => {
+        if (!payload || typeof payload !== "object" || !("tools" in payload) ||
+          !Array.isArray(payload.tools) || !payload.tools.length || "parallel_tool_calls" in payload) return payload;
+        return { ...payload, parallel_tool_calls: ordinary.parallelTools };
+      } } : {}),
+    },
   } };
 }
 
@@ -192,6 +221,8 @@ export function cachedSummaryFailureReason(error: unknown): string | undefined {
 /** Same production result/file-operation handling; only the request changes. */
 export async function generateCachedCompaction(input: {
   plan: CachedSummaryPlan;
+  diagnostics?: RequestPrefixDiagnostics;
+  snapshot?: CompactionRequestSnapshot;
   preparation: CompactionPreparation;
   model: Model<Api>;
   models: Models;
@@ -200,12 +231,34 @@ export async function generateCachedCompaction(input: {
 }): Promise<Awaited<ReturnType<typeof compact>>> {
   const { plan, preparation, model, models, signal } = input;
   const options = input.requestOptions(plan.context, { ...plan.options, signal });
+  let diagnosticRequest: number | undefined;
+  // The SDK starts its local deadline before invoking fetch. Omit only its
+  // generated timeout hint when the original request had none.
+  const omitTimeout = model.api === "openai-responses" && input.snapshot?.responses?.timeoutHeader === false &&
+    !Object.keys(options.headers ?? {}).some(name => name.toLowerCase() === "x-stainless-timeout");
+  if (input.diagnostics || omitTimeout) {
+    const send = options.fetch ?? globalThis.fetch;
+    options.fetch = (url, init) => {
+      if (omitTimeout && init?.headers && options.timeoutMs) {
+        const headers = new Headers(init.headers);
+        if (headers.get("x-stainless-timeout") === String(options.timeoutMs / 1000)) {
+          headers.delete("x-stainless-timeout");
+          init = { ...init, headers };
+        }
+      }
+      diagnosticRequest = input.diagnostics?.compaction(init?.body, init?.headers, input.snapshot?.prefix,
+        input.snapshot?.inputTokens, plan.previousSummaryInPrefix);
+      return send(url, init);
+    };
+  }
   let consumedUsage: Usage | undefined;
   const request: Models["completeSimple"] = async () => {
     signal.throwIfAborted();
     try {
       const response = await retryAssistantCall(async () => {
+        diagnosticRequest = undefined;
         const reply = await models.completeSimple(model, plan.context, options);
+        if (diagnosticRequest !== undefined && reply.usage) input.diagnostics?.usage(diagnosticRequest, reply.usage, reply.stopReason);
         if (reply.usage && [reply.usage.input, reply.usage.output, reply.usage.cacheRead, reply.usage.cacheWrite].some((n) => n > 0)) {
           consumedUsage = addSummaryUsage(consumedUsage, reply.usage);
         }

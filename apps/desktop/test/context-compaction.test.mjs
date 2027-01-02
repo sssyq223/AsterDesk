@@ -21,6 +21,7 @@ const [
   store,
   events,
   runtime,
+  journal,
   compaction,
   compactionPreparation,
   compactionPolicy,
@@ -47,6 +48,7 @@ const [
   readStoreSource(),
   readStoreModule("slices/events-slice.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),
+  read("../../../packages/agent-runtime/src/agent-transcript.ts"),
   read("../../../packages/agent-runtime/src/context-compaction.ts"),
   read("../../../packages/agent-runtime/src/context-compaction-preparation.ts"),
   read("../../../packages/agent-runtime/src/context-compaction-policy.ts"),
@@ -122,11 +124,10 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   assert.match(compactionPolicy, /function contextFallbackReminder\(/);
   assert.match(compaction, /contextReminderClaimed/);
   assert.match(compaction, /contextFallbackReminderClaimed/);
-  // The reminder is a per-turn append, so it never reaches the transcript.
-  assert.match(
-    compaction,
-    /messages:\s*\[\.\.\.context\.messages,\s*\{ role: "system", content: "", sections: \{ context_budget: reminder \},\s*timestamp: Date\.now\(\) \}\]/,
-  );
+  // Reminders stay in the live system journal across ordinary continuations.
+  assert.match(compaction, /this\.ports\.remind\(context, reminder\)/);
+  assert.match(runtime, /retainContextBudgetReminder\(this\.agent\.state, context, reminder\)/);
+  assert.match(journal, /function retainContextBudgetReminder[\s\S]*?role: "system"[\s\S]*?context_budget: reminder[\s\S]*?state\.messages = messages\.slice\(\)/);
   assert.match(hostPermissions, /"new_context"/);
 });
 
@@ -189,17 +190,17 @@ test("compaction prepares in the background and installs at a safe boundary", ()
   assert.match(compaction, /maybeStartBackgroundCompaction/);
   assert.match(compactionPolicy, /COMPACTION_AUTO_LIMIT_RATIO = 0\.9/);
   assert.match(compaction, /budget\.tokens < backgroundCompactionLimit\(budget\)/);
-  assert.match(
-    compactionPolicy,
-    /Math\.min\(\(hardLimit \+ requestHeadroom\) \* 0\.8, hardLimit \* 0\.95\)/,
-  );
+  assert.match(compactionPolicy, /compactionWindow \?\? \(hardLimit \+ requestHeadroom\)/);
+  assert.match(compactionPolicy, /Math\.min\(window \* 0\.8, hardLimit \* 0\.95\)/);
   assert.match(runtime, /background: true/);
   assert.match(compaction, /async installBackgroundCompactionIfReady\(/);
   assert.match(
     compaction,
     /let budget = this\.ports\.budget\(durableMessages\);[\s\S]*?let hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
   );
-  assert.match(runtime, /reduceRequestContext\(durableMessages/);
+  assert.match(runtime, /restoreAgentContext\(this\.agent\.state, durableMessages, this\.activeTools\(\)\)/);
+  assert.match(compaction, /budgetWithRequest\(budget, context\.messages\)/);
+  assert.doesNotMatch(runtime, /reduceRequestContext\(durableMessages/);
   assert.match(compactionSummary, /COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
   assert.match(checkpointBuilder, /instructions: compactionSummaryInstructions\(binding\)/);
   assert.match(compactionSummary, /:\s*COMPACTION_MEMORY_DECAY_INSTRUCTIONS;/);
