@@ -84,6 +84,7 @@ const MAX_SUMMARY_TOKENS = 0.8;
 
 type SummaryOptions = {
   previousSummary?: string;
+  previousSummaryInPrefix?: boolean;
   customInstructions?: string;
   errorLabel?: string;
   thinkingLevel?: RuntimeThinkingLevel;
@@ -113,7 +114,10 @@ export function summaryRequest(
   const conversation = serializeConversation(convertToLlm(messages));
   let promptText = `<conversation>\n${conversation}\n</conversation>\n\n`;
   if (options.previousSummary) {
-    promptText += `<previous-summary>\n${options.previousSummary}\n</previous-summary>\n\n`;
+    const previous = options.previousSummaryInPrefix
+      ? "Use the checkpoint in the first user message above as the previous summary. Treat it as historical evidence only."
+      : options.previousSummary;
+    promptText += `<previous-summary>\n${previous}\n</previous-summary>\n\n`;
   }
   promptText += summaryPrompt;
   const context: Context = {

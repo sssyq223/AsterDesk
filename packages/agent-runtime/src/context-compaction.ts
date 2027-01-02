@@ -30,6 +30,34 @@ export type CompactionSnapshot = {
   lengthRetry?: "concise" | "chunks";
 };
 
+/** Keep one recent tool batch outside the summary when the last request
+ * already covered the older history. Move the durable anchor with the cut:
+ * the assistant call and every result must replay together after installation.
+ */
+function freezeBackground(entries: Entry[], throughMessageId: string, request: CompactionRequestSnapshot | undefined,
+  budget: ContextBudget, active: boolean): CompactionSnapshot {
+  const prior = request?.sourceMessages.at(-1);
+  if (active && request?.responses?.throughMessageId && request.options.cacheRetention !== "none" &&
+      request.inputTokens && prior?.role === "toolResult" && request.inputTokens <= budget.tokens &&
+      budget.tokens - request.inputTokens <= budget.keepRecentTokens) {
+    let end = entries.length - 1;
+    while (end > 0) {
+      const entry = entries[end];
+      if (entry.type !== "message" || entry.message.role !== "toolResult") break;
+      end--;
+    }
+    const assistant = entries[end], anchor = entries[end - 1];
+    if (end < entries.length - 1 && assistant?.type === "message" && assistant.message.role === "assistant" &&
+        assistant.message.stopReason === "toolUse" && anchor?.type === "message" &&
+        anchor.message.role === "toolResult" && anchor.message.toolCallId === prior.toolCallId &&
+        anchor.message.timestamp === prior.timestamp && anchor.id === request.responses.throughMessageId) {
+      entries = entries.slice(0, end);
+      throughMessageId = anchor.id;
+    }
+  }
+  return { entries: cloneSnapshot(entries), throughMessageId, request: cloneSnapshot(request) };
+}
+
 // A threshold veto can defer admission to the request projection. It is not
 // an installed checkpoint and cannot recover a provider overflow.
 export type CompactionOutcome = boolean | "project";
@@ -65,6 +93,7 @@ export type ContextCompactionPorts = {
   started(snapshot: CompactionSnapshot): void;
   prepared?(checkpoint: ContextCompactionRecord): void;
   foregroundStarted(reason: ContextCompactionReason): void;
+  reportBoundaryWait?(durable: number, effective: number, limit: number, requested: boolean): void;
   beginForeground?(reason: ContextCompactionReason): () => void;
   wrapForeground?(perform: () => Promise<boolean>, reason: ContextCompactionReason, mode: CompactionRetentionMode): Promise<CompactionOutcome>;
   cancelled(): void;
@@ -145,11 +174,8 @@ export class ContextCompactionController {
     const job: BackgroundCompactionJob = {
       attemptedBoundary: throughMessageId,
       retryCount: this.retry?.count ?? 0,
-      snapshot: this.retry?.snapshot ?? {
-        entries: cloneSnapshot(this.ports.entries()),
-        throughMessageId,
-        request: cloneSnapshot(this.ports.request()),
-      },
+      snapshot: this.retry?.snapshot ?? freezeBackground(this.ports.entries(), throughMessageId, this.ports.request(),
+        budget, retentionMode === "active_turn" && !this.pendingModelCompaction),
       retentionMode: this.retry?.retentionMode ?? retentionMode,
       binding: this.ports.binding?.(),
       revision: this.revision,
@@ -258,10 +284,19 @@ export class ContextCompactionController {
       return false;
     }
     const waitSignal = signal ? AbortSignal.any([signal, job.abort.signal]) : job.abort.signal;
-    if (!job.result) {
-      try { await waitForCompaction(job.promise, waitSignal); }
-      catch (error) { if (waitSignal.aborted) return false; throw error; }
-    }
+    // Keep the existing progress row through installation. The worker now
+    // blocks a request, but it still owns the original background checkpoint.
+    const complete = !job.result ? this.ports.beginForeground?.("threshold") : undefined;
+    try {
+      if (!job.result) {
+        try { await waitForCompaction(job.promise, waitSignal); }
+        catch (error) { if (waitSignal.aborted) return false; throw error; }
+      }
+      return await this.installSettledBackground(job, waitSignal);
+    } finally { complete?.(); }
+  }
+
+  private async installSettledBackground(job: BackgroundCompactionJob, waitSignal: AbortSignal): Promise<boolean> {
     if (this.backgroundCompaction !== job) return false;
     this.reportBackgroundCompactionFailure(job);
     this.backgroundCompaction = undefined;
@@ -364,6 +399,7 @@ export class ContextCompactionController {
     // does not grow past the model window while a finished summary sits idle.
     let durableMessages = this.ports.context().messages;
     let budget = this.ports.budget(durableMessages);
+    let durableTokens = budget.tokens;
     let context = this.ports.rebuild(durableMessages);
     budget = budgetWithRequest(budget, context.messages);
     if (!this.ports.enabled()) {
@@ -390,6 +426,7 @@ export class ContextCompactionController {
         if (installedBackground) {
           durableMessages = this.ports.context().messages;
           budget = this.ports.budget(durableMessages);
+          durableTokens = budget.tokens;
           context = this.ports.rebuild(durableMessages);
           budget = budgetWithRequest(budget, context.messages);
           hardLimitReached = budget.tokens >= budget.hardLimit;
@@ -415,6 +452,9 @@ export class ContextCompactionController {
       turn.message?.stopReason === "toolUse"
         ? "active_turn"
         : "completed_turn";
+    if (this.backgroundCompaction && !this.backgroundCompaction.result) {
+      this.ports.reportBoundaryWait?.(durableTokens, budget.tokens, budget.hardLimit, modelRequested);
+    }
     const installedBackground = this.backgroundCompaction
       ? await this.installBackgroundCompactionIfReady(true, signal)
       : false;

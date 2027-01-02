@@ -194,6 +194,20 @@ export function copilotRequestHeaders(
   });
 }
 
+// This binding uses its configured window as the checkpoint cadence. Keep
+// the provider capacity on the Pi model so successful long replies are not
+// misclassified as silent overflows. Other configured limits remain binding.
+function runtimeWindows(id: string, contextWindow: number) {
+  return id === "gpt-6.1-sol" && contextWindow === 156_000
+    ? { contextWindow: 1_000_000, compactionWindow: contextWindow }
+    : { contextWindow };
+}
+
+/** The inspector tracks the configured working window even during an overrun. */
+export function displayContextWindow(model: { contextWindow: number; compactionWindow?: number }): number {
+  return Math.max(1, Math.round(model.compactionWindow || model.contextWindow || DEFAULT_CONTEXT_WINDOW));
+}
+
 export function buildProviderModel(
   provider: RuntimeProviderConfig,
 ): Model<Api> {
@@ -255,6 +269,7 @@ export function buildProviderModel(
           : catalogModel.compat;
   return {
     ...catalogModel,
+    ...runtimeWindows(provider.modelId, catalogModel.contextWindow),
     id: provider.modelId,
     api: binding.api,
     provider: provider.id,

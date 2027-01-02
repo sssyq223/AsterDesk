@@ -73,6 +73,11 @@ visible at its original position while the conversational turn is active, includ
 between tool groups. Only after that turn settles does a collapsed process hide the
 receipt; expanding reveals it in order. Remounting preserves these visibility rules.
 
+Background preparation alone leaves the active turn status unchanged. When a
+request must wait for an unfinished checkpoint, publish the compacting phase
+until the wait settles. Use the existing progress row and suppress the
+preparing label. A later activity or cancellation takes precedence.
+
 While manual or automatic compaction is running, its status label uses the
 running-command text sweep. Details remain static; terminal phases have no sweep.
 Reduced-motion preferences disable the animation.

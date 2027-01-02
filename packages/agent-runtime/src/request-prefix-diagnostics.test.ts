@@ -185,3 +185,32 @@ it("compares final transport headers without exposing names, values or external 
   expect(lines.join("")).not.toMatch(/PRIVATE|authorization|session_id|x-private-header|privateField/);
   diagnostic.dispose();
 });
+
+it("compares a frozen summary against its own dispatch without disturbing newer turns", () => {
+  const { diagnostic, records, lines } = fixture();
+  const first = diagnostic.request(body(), identity, state);
+  const baseline = diagnostic.baseline(first);
+  const next = diagnostic.request(body([system]), identity, state);
+  const branch = JSON.stringify({ messages: [system, { ...user, content: "PRIVATE EDIT" }],
+    prompt_cache_key: "PRIVATE AFFINITY", tools: [{ name: "PRIVATE TOOL" }] });
+  diagnostic.compaction(branch, { authorization: "PRIVATE TOKEN" }, baseline, 120_000);
+  expect(records.at(-1)).toMatchObject({ kind: "compaction-prefix", previousRequest: first, previousInput: 120_000,
+    sharedMessages: 1, previousMessages: 2, affinityChanged: true, toolsChanged: true,
+    changed: expect.arrayContaining(["headerAuth", "affinity", "tools"]) });
+  diagnostic.compaction("invalid", undefined, baseline);
+  expect(records.at(-1)).toMatchObject({ inspected: false });
+  diagnostic.request(body(), identity, state);
+  expect(records.at(-1)).toMatchObject({ comparison: { previousRequest: next } });
+  expect(lines.join("")).not.toContain("PRIVATE");
+  diagnostic.dispose();
+});
+
+it("separates output ceilings and SDK timeout hints from formats and unrelated headers", () => {
+  const { diagnostic, records, lines } = fixture();
+  const first = diagnostic.request(body(), identity, state);
+  const branch = JSON.stringify({ ...JSON.parse(body()), parallel_tool_calls: true, max_output_tokens: 13107 });
+  diagnostic.compaction(branch, { "x-stainless-timeout": "120" }, diagnostic.baseline(first));
+  expect(records.at(-1)).toMatchObject({ changed: ["parallelTools", "outputLimit", "sdkTimeout"] });
+  expect(lines.join("")).not.toContain("x-stainless-timeout");
+  diagnostic.dispose();
+});

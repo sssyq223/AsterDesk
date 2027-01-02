@@ -8,7 +8,7 @@ import type { ContextCompactionRecord, SubagentThinkingLevel } from "@asterdesk/
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { isRecord, nowIso } from "./agent-messages.js";
 import { checkpointDetailsWithGeneration } from "./compaction-checkpoint.js";
-import { contextBudget, retainedUserMessageBudget, type ContextBudget, type CompactionStrategy } from "./context-compaction-policy.js";
+import { contextBudget, retainedUserMessageBudget, summaryBudget, type ContextBudget, type CompactionStrategy } from "./context-compaction-policy.js";
 import { prepareContextCompactionInput, type CompactionRetentionMode, type ShapedPreparation } from "./context-compaction-preparation.js";
 import { compactionSummaryInstructions, fitSummaryInputToBudget, planSummaryRequests, generateCompactionText, generateChunkedCompaction, type CompactionBinding } from "./context-compaction-summary.js";
 import { COMPACTION_RETAINED_TAIL_SHAPE } from "./compaction-tail.js";
@@ -49,6 +49,7 @@ export type CheckpointBuildFailure = {
 export type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
 
 export type ContextCheckpointInput = {
+  diagnostics?: import("./request-prefix-diagnostics.js").RequestPrefixDiagnostics;
   entries: Entry[];
   budget?: ContextBudget;
   throughMessageId?: string;
@@ -175,9 +176,10 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   const stamp = binding.assistantCoordinator ? stampAssistantUserMessagesForLlm : stampUserMessagesForLlm;
   const context = buildSessionContext(entries, identity, binding.assistantCoordinator ? formatAssistantMessageTimestamp : undefined);
   const budget = snapshot.budget ?? contextBudget(binding.model, context.messages);
+  const summaryLimits = summaryBudget(budget);
   const preparation = prepareContextCompactionInput(
     enabled, entries,
-    budget,
+    summaryLimits,
     retainedUserMessageBudget(budget),
     retentionMode,
     throughMessageId,
@@ -209,6 +211,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
     model: summaryModel,
     messages: alignRetainedReasoningIdentity(convertToLlm(stamp(normalizeToolCallPairs(context.messages))), identity),
     preparation: preparation.value,
+    checkpointAtStart: context.messages[0]?.role === "compactionSummary" ? context.messages[0].summary : undefined,
     instructions: compactionSummaryInstructions(binding),
     contextWindow: budget.hardLimit + budget.requestHeadroom,
   });
@@ -217,9 +220,9 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   const textPreparation = binding.assistantCoordinator
     ? { ...preparation.value, messagesToSummarize: stampAssistantUserMessagesForLlm(preparation.value.messagesToSummarize) }
     : preparation.value;
-  const summaryInput = fitSummaryInputToBudget(binding.model, textPreparation, budget);
+  const summaryInput = fitSummaryInputToBudget(binding.model, textPreparation, summaryLimits);
   const chunks = !summaryInput || binding.lengthRetry === "chunks"
-    ? planSummaryRequests(binding.model, textPreparation, budget)
+    ? planSummaryRequests(binding.model, textPreparation, summaryLimits)
     : undefined;
   // The range may fit in one input but still produce too much output.
   // Split only at whole message boundaries, preserving the rolling summary.
@@ -267,6 +270,8 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
       else try {
         result = await generateCachedCompaction({
             plan: cached.plan,
+            diagnostics: snapshot.diagnostics,
+            snapshot: requestSnapshot,
             preparation: prepared,
             model: summaryModel,
             models: binding.models,

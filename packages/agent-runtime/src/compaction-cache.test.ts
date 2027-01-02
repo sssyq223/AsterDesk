@@ -59,6 +59,22 @@ describe("rolling checkpoint instructions", () => {
     }
   });
 
+  it("references the exact prior checkpoint once and keeps it inline for a rewritten prefix", async () => {
+    const f = fixture();
+    const previous = f.preparation.previousSummary!;
+    const messages = [{ role: "user" as const, content: "Checkpoint: " + previous, timestamp: 0 }, ...f.context.messages];
+    const snapshot = captureCompactionRequest(model, { messages }, {});
+    const request = await plan({ messages, snapshot, checkpointAtStart: previous });
+    const sent = request.plan!.context.messages;
+    expect(sent.slice(0, -1)).toEqual(messages);
+    expect(JSON.stringify(sent).split(previous)).toHaveLength(2);
+    expect(JSON.stringify(sent.at(-1))).toContain("complete replacement");
+    expect(JSON.stringify(sent.at(-1))).toContain("first user message");
+    snapshot.context.messages[0] = { role: "user", content: "rewritten", timestamp: 0 };
+    const rewritten = await plan({ messages, snapshot, checkpointAtStart: previous });
+    expect(JSON.stringify(rewritten.plan!.context.messages.at(-1))).toContain(previous);
+  });
+
   it("asks for the same replacement policy when reusing a request prefix", async () => {
     const result = await plan({ instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS });
     const suffix = JSON.stringify(result.plan?.context.messages.at(-1));
@@ -138,6 +154,44 @@ describe("cache-friendly compaction request", () => {
       expect(await plan({ snapshot, messages: f.context.messages }))
         .toEqual({ fallbackReason: "insufficient_capacity" });
     }
+  });
+
+  it("fits the ordinary Responses ceiling only when safe and preserves explicit tool restrictions", async () => {
+    const m = { ...model, api: "openai-responses" as const, maxTokens: 128_000, contextWindow: 1_000_000 };
+    const { context } = fixture();
+    const snapshot = captureCompactionRequest(m, context, {});
+    snapshot.responses = { maxOutput: 128_000, parallelTools: true };
+    const args = { model: m, snapshot, messages: context.messages, contextWindow: m.contextWindow };
+    const ordinary = await plan(args);
+    expect(ordinary.plan?.options.maxTokens).toBe(128_000);
+    const disabled = { tools: [{}], parallel_tool_calls: false };
+    expect(await ordinary.plan?.options.onPayload?.(disabled, m)).toEqual(disabled);
+    snapshot.inputTokens = 900_000;
+    expect((await plan(args)).plan?.options.maxTokens).toBe(8_000);
+    snapshot.inputTokens = 999_999;
+    expect((await plan(args)).fallbackReason).toBe("insufficient_capacity");
+  });
+
+  it.each([true, false])("keeps the local SDK timeout and respects an explicit timeout header (%s)", async explicit => {
+    const m = { ...model, api: "openai-responses" as const };
+    const { context, preparation } = fixture();
+    const snapshot = captureCompactionRequest(m, context, {});
+    snapshot.responses = { maxOutput: 8000, timeoutHeader: explicit };
+    const decision = await plan({ model: m, snapshot, messages: context.messages });
+    let sent: Headers | undefined;
+    const completeSimple: Models["completeSimple"] = async (_model, _context, options) => {
+      expect(options?.timeoutMs).toBe(120_000);
+      await options?.fetch?.("https://fixture.invalid", { headers: { "x-stainless-timeout": "120", "x-session-id": "fixture" } });
+      return response();
+    };
+    await generateCachedCompaction({ plan: decision.plan!, preparation, snapshot, model: m,
+      models: { completeSimple } as Models, signal: new AbortController().signal,
+      requestOptions: (_c, o) => ({ ...o, timeoutMs: 120_000, fetch: async (_url, init) => {
+        sent = new Headers(init?.headers);
+        return new Response();
+      } }) });
+    expect(sent?.has("x-stainless-timeout")).toBe(explicit);
+    expect(sent?.get("x-session-id")).toBe("fixture");
   });
 
   it("uses normal completeSimple with original cache/session/reasoning and preserves full text/usage", async () => {
