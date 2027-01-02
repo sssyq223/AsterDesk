@@ -8,12 +8,6 @@ const { api } = await import("../src/lib/api.ts");
 const { createWorkPanelSlice, switchWorkPanelSession } = await import("../src/stores/slices/work-panel-slice.ts");
 const { browserPluginTab, sessionBrowserTab } = await import("../src/lib/work-panel-tabs.ts");
 
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
 function setup(t) {
   let listener;
   const ipcCalls = [];
@@ -30,22 +24,24 @@ function setup(t) {
   };
   const get = () => state;
   const set = (update) => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; };
-  Object.assign(state, createWorkPanelSlice({ get, set, isSessionSelectionPending: () => false }));
+  Object.assign(state, createWorkPanelSlice({ get, set,
+    isSessionSelectionPending: (id) => id === undefined ? Boolean(state.selectingSessionId) : state.selectingSessionId === id,
+  }));
   const selectCalls = [];
-  const selections = [];
-  state.selectSession = (id) => {
-    selectCalls.push(id);
-    const completion = deferred();
-    selections.push(completion);
-    return completion.promise;
-  };
+  state.selectSession = async (id) => { selectCalls.push(id); };
   const errors = [];
   const stop = subscribeBrowserPreview({ onBrowserPreview: api.onBrowserPreview, getState: get, onError: (error) => errors.push(error) });
   t.after(stop);
   const select = (id) => {
     set({ ...switchWorkPanelSession(state, id), activeSessionId: id, selectingSessionId: undefined });
   };
-  return { get, set, select, emit: (event) => listener(event), stop, selectCalls, selections, errors, ipcCalls };
+  const captureVisible = () => ({
+    activeSessionId: state.activeSessionId, selectingSessionId: state.selectingSessionId,
+    open: state.workPanelOpen, width: state.workPanelWidth, tabs: state.workPanelTabs,
+    activeTabId: state.activeWorkPanelTabId, fileRequest: state.workPanelFileRequest,
+  });
+  return { get, set, select, emit: (event) => listener(event), callback: () => listener,
+    captureVisible, stop, selectCalls, errors, ipcCalls };
 }
 
 test("Main reveal selects the exact existing browser page without navigation or losing its location", async (t) => {
@@ -63,69 +59,82 @@ test("Main reveal selects the exact existing browser page without navigation or 
   assert.deepEqual(h.ipcCalls, []);
 });
 
-test("background reveal waits for public session selection then opens its exact page", async (t) => {
+test("background reveal updates only its owner's panel and restores it on manual selection", async (t) => {
   const h = setup(t);
-  const page = sessionBrowserTab(browserPluginTab("https://background.example"), "background");
-  h.get().openWorkPanelTabForSession("background", page);
-  const done = h.emit({ sessionId: "background", tabId: page.id, reveal: true });
-  assert.deepEqual(h.selectCalls, ["background"]);
-  assert.equal(h.get().activeSessionId, "visible");
-  assert.equal(h.get().workPanelOpen, false);
+  h.get().openWorkPanelTab(browserPluginTab("https://visible.example"));
+  const first = sessionBrowserTab(browserPluginTab("https://background.example"), "background");
+  const second = sessionBrowserTab(browserPluginTab("https://second.example"), "background");
+  h.get().openWorkPanelTabForSession("background", first);
+  h.get().openWorkPanelTabForSession("background", second);
+  const visible = h.captureVisible();
+  await h.emit({ sessionId: "background", tabId: first.id, reveal: true });
+  assert.deepEqual(h.selectCalls, []);
+  assert.deepEqual(h.captureVisible(), visible);
+  const retained = h.get().workPanelContexts.background;
+  assert.equal(retained.open, true);
+  assert.equal(retained.activeTabId, first.id);
+  assert.deepEqual(retained.tabs, [first, second]);
   h.select("background");
-  h.selections[0].resolve();
-  await done;
   assert.equal(h.get().workPanelOpen, true);
-  assert.equal(h.get().activeWorkPanelTabId, page.id);
-  assert.deepEqual(h.get().workPanelTabs, [page]);
+  assert.equal(h.get().activeWorkPanelTabId, first.id);
+  assert.deepEqual(h.get().workPanelTabs, [first, second]);
+  h.select("visible");
+  assert.deepEqual(h.captureVisible(), visible);
   assert.deepEqual(h.ipcCalls, []);
 });
 
-test("file preview followed immediately by reveal delivers one location into one tab after selection", async (t) => {
+test("background file preview and trailing reveal retain one location without touching the visible panel", async (t) => {
   const h = setup(t);
-  const preview = h.emit({ sessionId: "background", path: "index.html", url: "http://localhost/index.html" });
-  const reveal = h.emit({ sessionId: "background", reveal: true });
-  assert.deepEqual(h.selectCalls, ["background"]);
-  h.select("background");
-  h.selections[0].resolve();
-  await Promise.all([preview, reveal]);
-  const tabs = h.get().workPanelTabs;
-  assert.equal(tabs.length, 1);
-  // Preserve the existing renderer preview path's workspace-path precedence.
-  assert.equal(tabs[0].location, "index.html");
-  assert.equal(h.get().activeWorkPanelTabId, tabs[0].id);
+  const visible = h.captureVisible();
+  await Promise.all([
+    h.emit({ sessionId: "background", path: "index.html", url: "http://localhost/index.html" }),
+    h.emit({ sessionId: "background", reveal: true }),
+  ]);
+  assert.deepEqual(h.selectCalls, []);
+  assert.deepEqual(h.captureVisible(), visible);
+  const context = h.get().workPanelContexts.background;
+  assert.equal(context.tabs.length, 1);
+  assert.equal(context.tabs[0].location, "index.html");
+  assert.equal(context.activeTabId, context.tabs[0].id);
   await h.emit({ sessionId: "background", reveal: true });
-  assert.deepEqual(h.get().workPanelTabs, tabs);
+  assert.deepEqual(h.get().workPanelContexts.background.tabs, context.tabs);
+  h.select("background");
+  assert.equal(h.get().workPanelOpen, true);
+  assert.deepEqual(h.get().workPanelTabs, context.tabs);
   assert.deepEqual(h.ipcCalls, []);
 });
 
-test("no-id reveal creates a blank browser only when no browser is selected; URL previews still navigate via location", async (t) => {
-  const h = setup(t);
-  await h.emit({ sessionId: "visible", reveal: true });
-  assert.equal(h.get().workPanelTabs.length, 1);
-  assert.equal(h.get().workPanelTabs[0].location, undefined);
-  await h.emit({ sessionId: "visible", url: "https://preview.example" });
-  assert.equal(h.get().workPanelTabs.length, 2);
-  assert.equal(h.get().workPanelTabs[1].location, "https://preview.example");
-});
-
-for (const target of ["missing", "other-session", "not-browser"]) {
-  test(`${target} reveal does not create a replacement browser`, async (t) => {
+for (const owner of ["visible", "background"]) {
+  test(`${owner} no-id reveal creates a blank only when needed; URL previews retain their locations`, async (t) => {
     const h = setup(t);
-    const page = sessionBrowserTab(browserPluginTab("https://existing.example"), "visible");
-    h.get().openWorkPanelTab(page);
-    const other = { id: "plugin:example/view", kind: "plugin", resource: "example/view" };
-    h.get().openWorkPanelTab(other);
-    h.get().collapseWorkPanel();
-    const tabs = h.get().workPanelTabs;
-    const tabId = target === "missing" ? `${page.id}:missing`
-      : target === "other-session" ? sessionBrowserTab(browserPluginTab(), "other").id
-      : other.id;
-    await h.emit({ sessionId: "visible", tabId, reveal: true });
-    assert.equal(h.get().workPanelOpen, false);
-    assert.equal(h.get().activeWorkPanelTabId, other.id);
-    assert.deepEqual(h.get().workPanelTabs, tabs);
-    assert.deepEqual(h.ipcCalls, []);
+    await h.emit({ sessionId: owner, reveal: true });
+    assert.equal(h.get().workPanelContexts[owner].tabs.length, 1);
+    assert.equal(h.get().workPanelContexts[owner].tabs[0].location, undefined);
+    await h.emit({ sessionId: owner, url: "https://preview.example" });
+    await h.emit({ sessionId: owner, reveal: true });
+    const context = h.get().workPanelContexts[owner];
+    assert.equal(context.tabs.length, 2);
+    assert.equal(context.tabs[1].location, "https://preview.example");
+    assert.equal(context.activeTabId, context.tabs[1].id);
+    assert.deepEqual(h.selectCalls, []);
   });
+  for (const target of ["missing", "other-session", "not-browser"]) {
+    test(`${owner} ${target} reveal does not create a replacement browser`, async (t) => {
+      const h = setup(t);
+      const page = sessionBrowserTab(browserPluginTab("https://existing.example"), owner);
+      const other = { id: "plugin:example/view", kind: "plugin", resource: "example/view" };
+      h.get().openWorkPanelTabForSession(owner, page);
+      h.get().openWorkPanelTabForSession(owner, other);
+      if (owner === "visible") h.get().collapseWorkPanel();
+      const before = h.get();
+      const tabId = target === "missing" ? `${page.id}:missing`
+        : target === "other-session" ? sessionBrowserTab(browserPluginTab(), "other").id : other.id;
+      await h.emit({ sessionId: owner, tabId, reveal: true });
+      assert.deepEqual(h.selectCalls, []);
+      assert.deepEqual(h.get(), before);
+      assert.deepEqual(h.ipcCalls, []);
+    });
+  }
 }
 
 test("same-session preview followed immediately by reveal reuses the preview page", async (t) => {
@@ -141,39 +150,62 @@ test("same-session preview followed immediately by reveal reuses the preview pag
   assert.deepEqual(h.ipcCalls, []);
 });
 
-for (const result of ["failed", "stale", "rejected", "disposed", "pending-other"]) {
-  test(`${result} selection does not open a tab or navigate`, async (t) => {
+test("interleaved previews from different sessions retain every owner's page", async (t) => {
+  const h = setup(t);
+  const visible = h.captureVisible();
+  await Promise.all([
+    h.emit({ sessionId: "first", url: "https://first.example" }),
+    h.emit({ sessionId: "second", url: "https://second.example" }),
+    h.emit({ sessionId: "first", reveal: true }),
+    h.emit({ sessionId: "second", reveal: true }),
+  ]);
+  assert.deepEqual(h.selectCalls, []);
+  assert.deepEqual(h.captureVisible(), visible);
+  for (const owner of ["first", "second"]) {
+    const context = h.get().workPanelContexts[owner];
+    assert.equal(context.tabs.length, 1);
+    assert.equal(context.tabs[0].location, `https://${owner}.example`);
+  }
+});
+
+for (const owner of ["background", "visible"]) {
+  test(`preview during pending ${owner} selection updates retained state without interrupting navigation`, async (t) => {
     const h = setup(t);
-    const done = h.emit({ sessionId: "background", url: "https://preview.example" });
-    if (result === "failed") {
-      h.selections[0].resolve();
-    } else if (result === "rejected") {
-      h.selections[0].reject(new Error("selection failed"));
-    } else {
-      h.select(result === "stale" ? "elsewhere" : "background");
-      if (result === "disposed") h.stop();
-      if (result === "pending-other") h.set({ selectingSessionId: "elsewhere" });
-      h.selections[0].resolve();
-    }
-    await done;
-    assert.equal(h.get().workPanelOpen, false);
-    assert.deepEqual(h.get().workPanelTabs, []);
-    assert.deepEqual(h.ipcCalls, []);
-    assert.equal(h.errors.length, result === "rejected" ? 1 : 0);
+    h.set({ selectingSessionId: owner });
+    const visible = h.captureVisible();
+    await h.emit({ sessionId: owner, url: "https://pending.example" });
+    await h.emit({ sessionId: owner, reveal: true });
+    assert.deepEqual(h.selectCalls, []);
+    assert.deepEqual(h.captureVisible(), visible);
+    const context = h.get().workPanelContexts[owner];
+    assert.equal(context.tabs.length, 1);
+    assert.equal(context.tabs[0].location, "https://pending.example");
+    h.select(owner);
+    assert.deepEqual(h.get().workPanelTabs, context.tabs);
   });
 }
 
-test("a newer reveal wins over a pending background selection", async (t) => {
+test("missing owner and disposed callbacks do not open a tab or select a session", async (t) => {
   const h = setup(t);
-  const page = sessionBrowserTab(browserPluginTab("https://newer.example"), "newer");
-  h.get().openWorkPanelTabForSession("newer", page);
-  const old = h.emit({ sessionId: "background", reveal: true });
-  const latest = h.emit({ sessionId: "newer", tabId: page.id, reveal: true });
-  h.select("newer");
-  h.selections[1].resolve();
-  await latest;
-  h.selections[0].resolve();
-  await old;
-  assert.equal(h.get().activeWorkPanelTabId, page.id);
-  assert.equal(h.get().workPanelTabs.length, 1);
+  const before = h.get();
+  await h.emit({ url: "https://missing.example" });
+  const callback = h.callback();
+  h.stop();
+  await callback({ sessionId: "background", url: "https://disposed.example" });
+  assert.equal(h.callback(), undefined);
+  assert.deepEqual(h.selectCalls, []);
+  assert.deepEqual(h.get(), before);
+});
+
+test("panel errors are reported and do not prevent the next owner's preview", async (t) => {
+  const h = setup(t);
+  const error = new Error("panel unavailable");
+  const open = h.get().openWorkPanelTabForSession;
+  h.set({ openWorkPanelTabForSession: () => { throw error; } });
+  await h.emit({ sessionId: "background", url: "https://failed.example" });
+  assert.deepEqual(h.errors, [error]);
+  h.set({ openWorkPanelTabForSession: open });
+  await h.emit({ sessionId: "background", url: "https://retry.example" });
+  assert.equal(h.get().workPanelContexts.background.tabs[0].location, "https://retry.example");
+  assert.deepEqual(h.selectCalls, []);
 });
