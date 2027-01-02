@@ -1,5 +1,11 @@
 # 04. E2E 测试 Plan
 
+### E2E-PLUGIN-agent-runs：独立运行
+
+[独立运行场景](e2e/plugin-agent-runs.md) 将真实插件进程、Main 队列、原生文件租约
+和编译后 runtime 映射到离线定点测试，覆盖显式多轮工具、事件/控制、所有权、撤权
+及资源收尾，不连接真实桌面、用户 profile 或付费模型。
+
 ### E2E-PLUGIN-project-roots：项目根目录授权
 
 [项目根目录验收场景](e2e/plugin-project-roots.md) 使用真实 runtime 与 utility-process

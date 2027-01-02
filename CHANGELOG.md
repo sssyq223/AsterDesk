@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Process plugins gain optional isolated `agent.run` tasks with explicit context,
+  bounded native file tools, background events/status and stop/pause/resume/send.
+  Separate explicit model/project/write grants protect the captured workspace;
+  ordinary chats, completion, experts and default compaction are unchanged.
+  Persistent sessions, shell, extensions, MCP/plugin tools and delegation remain
+  unsupported rather than silently inherited.
+
 - Process plugins gain `fs.projectRoot` for independent, memory-only local
   project directory identities. Both read/write grants and `userSelected`
   policies are required; workspace switches revoke workspace grants, reload

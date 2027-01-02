@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| plugin-agent-run-leases | [Isolated plugin runs use host-owned ephemeral file leases](plugin-agent-run-leases.md) | Accepted for staged delivery |
 | unified-agent-workflow | [Unified agent execution workflow](unified-agent-workflow.md) | Accepted |
 | assistant-mobile-receipts | [Mobile assistant receipt projection](assistant-mobile-receipts.md) | Accepted for the paired owner interface |
 | ordered-assistant-display-blocks | [Preserve assistant block display order](ordered-assistant-display-blocks.md) | Accepted |

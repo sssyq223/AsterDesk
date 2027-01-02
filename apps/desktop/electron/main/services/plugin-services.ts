@@ -6,6 +6,7 @@ import { createPluginProjectLister } from "./plugin-projects";
 import { createPluginAutoTitle } from "./plugin-auto-title";
 import { createComposerSuggestionRelay } from "./composer-suggestion";
 import { createPluginSessionWrites, type SessionWriteCoordination } from "./plugin-session-writes";
+import { createPluginRunService } from "./plugin-run-service";
 import { dialog, globalShortcut, shell, type BrowserWindow } from "electron";
 import { join } from "node:path";
 import { isSameBrowserPath } from "../browser-file-target";
@@ -379,6 +380,7 @@ export function createPluginServices({
       listTurns: (pluginId, input) =>
         callPluginSessionHost("plugin.usage.listTurns", pluginId, input),
     },
+    run: createPluginRunService({ getHost, resolveAgentRuntimeLaunch, vendorOAuth }).run,
     complete: async (input): Promise<PluginCompleteResult> => {
       if (!getHost()) {
         throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });

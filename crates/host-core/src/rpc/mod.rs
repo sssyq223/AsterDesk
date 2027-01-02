@@ -1,4 +1,5 @@
 mod context_strategy;
+mod plugin_agent;
 mod settings_validation;
 use settings_validation::validate_settings_value;
 #[cfg(test)]
@@ -1688,6 +1689,9 @@ async fn dispatch_request_inner(
     }
 
     match method {
+        "pluginAgent.begin" | "pluginAgent.check" | "pluginAgent.execute" | "pluginAgent.end" => {
+            plugin_agent::handle(&state, method, params).await
+        }
         "contextStrategy.open"
         | "contextStrategy.begin"
         | "contextStrategy.cancel"
@@ -4963,6 +4967,8 @@ async fn dispatch_request_inner(
                                 tool_call_id: p.tool_call_id.clone(),
                                 cancellation: cancellation_receiver.clone(),
                                 scope: exec_scope.clone(),
+                                plugin_policy: None,
+                                _plugin_run: None,
                                 _permit: tool_permit.clone(),
                             }),
                         },

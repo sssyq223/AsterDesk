@@ -17,6 +17,10 @@ Local plugins usable → developer-friendly → marketplace distribution → sig
 - permission declaration display
 
 ### R2 — Agent Extension (partial ✅)
+- [`agent.run` first stage](plugin-agent-runs.md): isolated explicit-context
+  model turns, bounded native files and background controls. Durable sessions,
+  MCP/plugin tools, extensions and delegation remain deferred; this is not full
+  upstream run parity.
 - Full agentTools pipeline ✅
 - Official `pi.session-orchestrator` worker-session plugin ✅ — real durable
   sessions, host-owned bidirectional delivery, turn-bound results,

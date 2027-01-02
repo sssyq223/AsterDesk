@@ -402,3 +402,120 @@ destinations. Discard partial output on failure. Preserve the complete source
 for other branches. This is a compatibility copy, not a redaction utility.
 Test it in a separate old profile before switching and never load both copies
 in one profile because they share a session ID.
+
+## Isolated plugin `agent.run`
+
+`src/plugin-run-sidecar.ts` is a separate one-run process entry, emitted by
+`tsc` as `dist/plugin-run-sidecar.js` (also exported as the
+`@asterdesk/agent-runtime/plugin-run-sidecar` subpath). It is not the managed
+sidecar, the main-agent loop, or `completeOneShot`. Launch it once per run;
+the final result is flushed before natural process exit.
+`scripts/bundle.mjs` also emits `dist-bundle/plugin-run-sidecar.js` alongside
+the existing entries and resources. Main resolves the packaged entry at
+`resourcesPath/agent-runtime/plugin-run-sidecar.js`; worker/WASM names and
+relative locations remain unchanged.
+The one-run entry builds separately with esbuild `ignoreAnnotations: true`:
+pi-ai's side-effect annotations otherwise omit `ModelsImpl` initialization
+behind barrel exports. Existing managed-sidecar/worker build settings stay
+unchanged.
+
+The run uses only the supplied ordered user/assistant messages, optional
+system text and generic native file-tool guidance. It inherits no chat,
+project instructions, extension, memory, skill, persistence, MCP, shell,
+plugin tool or delegation state. Native provider bindings and shared retry
+primitives execute real pi-ai streams over SSE; provider-hosted web search is
+disabled. Tools default to none. Only explicit `Read`, `Glob`, `Grep`, `Write`
+and line-number/tag `Edit` schemas are admitted. Writes additionally require
+`permissionMode: "acceptEdits"` and a scope that is not read-only.
+
+### One-run NDJSON protocol
+
+Stdin and stdout carry one JSON object per line. Stdout contains only these
+protocol frames; there are no prompt, credential or provider-error logs.
+Types live in `src/plugin-run-protocol.ts`; serializable input/events/results
+derive from the SDK contract (callbacks remain in Main).
+
+```ts
+// Parent -> child, exactly once. Never serialize a resolveAuth function.
+{ type: "start", runId, input, provider, thinkingLevel,
+  tools: [{ name, description, parameters }] }
+// Parent -> child, for this process's run only. Status stays in Main.
+{ type: "control", action: "stop" | "pause" | "resume" }
+{ type: "control", action: "send", messages: [{ id, role: "user", content }] }
+{ type: "toolResult", id, result: { ok, content, isError?, errorCode?, denied? } }
+{ type: "authResult", id, auth } // Full native ModelAuth, not just an API key.
+
+// Child -> parent
+{ type: "event", event: { runId, type: "text" | "turn" | "tool" | "state", ... } }
+{ type: "tool", id, name, args }
+{ type: "auth", id }
+{ type: "result", result }
+```
+
+Tool/auth transport IDs are fresh UUIDs, distinct from model tool-call IDs.
+Only the current correlated reply is accepted. A tool reply becomes a paired
+native tool-result message; recoverable errors retain `isError`, while an
+explicit denial ends the run. For OAuth launch providers, native auth
+resolution requests `{type:"auth",id}` on each request. Main must answer
+using only that launch provider's credentials, including native auth headers
+and per-credential base URL. The child cannot select a different provider.
+No general Host proxy is exposed.
+
+Pause is cooperative before models, retries and tools, not an interruption of
+in-flight work. Resume and stop wake paused boundaries. Stop, stdin EOF,
+process shutdown and timeout abort outstanding model/tool/auth waits; late
+non-state events are suppressed. State events use `running`, `paused`, then
+the terminal stop reason. Main maps these to its public status lifecycle.
+
+Send admission is atomic. The helper returns accepted/rejected IDs; IPC has
+no separate admission receipt frame. Main must validate and bound admission
+before acknowledging its generated IDs. Conservatively limiting all sends
+in a run to 32 messages / 64 KiB avoids queue-drain races without additional
+acknowledgments. Rejected IPC admission fails the run. Terminal results list
+accepted-but-not-consumed IDs and their count; consumption means the native
+model stream has started, not that the provider completed successfully.
+
+### Bounds and ownership
+
+- Frames: 2 MiB; assembled model context: 4 MiB; accumulated result text and
+  each tool result: 256 KiB; tool arguments: 64 KiB. Streaming generated
+  text/thinking/tool-call deltas are additionally capped at 2 MiB per turn.
+- Turns: default 8, maximum 32; total tool calls: 128. Queue: 32 messages /
+  64 KiB, with at most 256 distinct accepted IDs over a run. Run/message IDs
+  contain 1–128 ASCII word or hyphen characters.
+- Timeout: default 120,000 ms, accepted range 1–300,000 ms. Main owns the
+  queue-inclusive deadline; pass the remaining allowance and enforce its
+  own watchdog and process teardown as well.
+- Optional `maxTokens`: any positive safe integer (up to
+  `Number.MAX_SAFE_INTEGER`), counting cumulative input + output + cache-read +
+  cache-write tokens. Every request's output cap is at most the remaining
+  allowance. Input tokens are not estimated, so the first request can exceed
+  the allowance; no subsequent tool or model runs after exhaustion.
+- Aggregate usage preserves explicit zero. Missing wire usage or unaccounted
+  failed attempts set `incomplete`; with a token budget, continuation fails
+  closed as `max_tokens`. Budgeted requests do not retry unknown-usage failed
+  attempts. Shared retries retain explicit output limits instead of applying
+  the opaque-400 output-limit removal repair.
+
+Main remains responsible for provider/model resolution, event callbacks,
+status and send receipts, queue-inclusive timing, pool limits, permission
+leases, native tool dispatch/cancellation, path containment, and locating and
+shipping this compiled entry plus dependencies. The child validates tool
+grants but does not replace Rust/Main filesystem authorization. Setup and
+terminal errors contain fixed codes/stages, never raw provider/tool faults.
+Malformed transport before an identifiable start exits nonzero without a
+result; Main must synthesize that setup failure.
+
+Offline validation from the repository root:
+
+```sh
+node node_modules/typescript/bin/tsc -p packages/agent-runtime/tsconfig.json --noEmit
+node packages/agent-runtime/node_modules/vitest/vitest.mjs run --config packages/agent-runtime/vitest.config.ts packages/agent-runtime/src/plugin-run.test.ts packages/agent-runtime/src/plugin-run-sidecar.test.ts packages/agent-runtime/src/provider-retry.test.ts
+```
+
+The process suite compiles with `tsc` and bundles the entries, then runs the
+same OAuth/pause/send/resume/Read/Edit/final fixture against fresh emitted and
+packaged children using a loopback HTTP SSE provider and the real pi-ai adapter.
+The parent bridge fixture does not test actual Rust filesystem permission or
+Edit-anchor enforcement.
+No real provider or desktop instance is used.

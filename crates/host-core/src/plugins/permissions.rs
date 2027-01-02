@@ -19,6 +19,9 @@ pub(super) fn requires_explicit_grant(permission: &str) -> bool {
             | SESSION_AUTO_TITLE
             | SESSION_ARTIFACTS_READ
             | SESSION_ARTIFACTS_PREVIEW
+            | "agent.run"
+            | "agent.run.project"
+            | "agent.run.project.write"
             | "session.read.history"
             | "session.update.all"
             | "session.delete.all"

@@ -16,6 +16,8 @@ pub struct FileControl {
     pub tool_call_id: String,
     pub cancellation: Option<watch::Receiver<bool>>,
     pub scope: Option<ExecReadScope>,
+    pub(crate) plugin_policy: Option<crate::plugin_agent::files::Policy>,
+    pub(crate) _plugin_run: Option<tokio::sync::OwnedMutexGuard<()>>,
     // Dropping the caller does not stop a blocking job. Keep it charged until it exits.
     pub _permit: Arc<ToolPermit>,
 }
@@ -24,6 +26,10 @@ impl FileControl {
     fn cancelled(&self) -> bool {
         self.cancellation.as_ref().is_some_and(|rx| *rx.borrow())
             || self.scope.as_ref().is_some_and(|scope| !scope.active())
+            || self
+                .plugin_policy
+                .as_ref()
+                .is_some_and(|policy| policy.cancelled())
     }
 }
 
@@ -54,6 +60,11 @@ pub(super) async fn execute(
     tokio::task::spawn_blocking(move || {
         #[cfg(test)]
         let _rg = test_rg.map(super::grep_rg::install_test_rg);
+        let _policy = crate::plugin_agent::files::install(
+            control
+                .as_ref()
+                .and_then(|control| control.plugin_policy.clone()),
+        );
         let workspace = workspace.as_deref();
         let scratch = scratch.as_deref();
         let hashline = context
@@ -66,19 +77,21 @@ pub(super) async fn execute(
                 let _ = std::fs::create_dir_all(dir);
             }
             let pending = match (&control, &hashline) {
-                (Some(control), Some(ctx)) => review::prepare_change(
-                    &control.data_dir,
-                    ctx.session_id,
-                    &control.tool_call_id,
-                    workspace,
-                    scratch,
-                    &name,
-                    &args,
-                )
-                .unwrap_or_else(|error| {
-                    tracing::warn!(%error, "review snapshot preparation failed");
-                    None
-                }),
+                (Some(control), Some(ctx)) if control.plugin_policy.is_none() => {
+                    review::prepare_change(
+                        &control.data_dir,
+                        ctx.session_id,
+                        &control.tool_call_id,
+                        workspace,
+                        scratch,
+                        &name,
+                        &args,
+                    )
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "review snapshot preparation failed");
+                        None
+                    })
+                }
                 _ => None,
             };
             // Do not overwrite a committed mutation with a late cancellation.

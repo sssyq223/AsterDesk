@@ -1,5 +1,19 @@
 # 04. Plugin Security
 
+## Independent run boundary
+
+[`agent.run`](plugin-agent-runs.md) is plugin-process-only and requires its own
+explicit high-risk grant. Native project reads and writes require two further,
+independently approved grants; legacy manifest inference cannot approve them.
+Main owns loaded identity, model binding and lifetime. Rust owns ephemeral
+file leases, immutable roots, live policy and isolated line-edit receipts.
+The dedicated child receives only projected explicit input and bounded native
+tool definitions, never chat state, extensions or a general Host RPC proxy.
+Provider secrets stay inside trusted host/runtime code, not plugin results,
+events or diagnostics. Unload, replacement, scope drift, expiry and revocation
+stop dispatch and revoke the original lease. Actual native worker settlement,
+not a cancellation request, releases the execution permit.
+
 ## Project-root grant boundary
 
 The process-only [project-root API](plugin-project-roots.md) requires both

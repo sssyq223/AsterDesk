@@ -1,5 +1,12 @@
 # 04. E2E Test Plan
 
+### E2E-PLUGIN-agent-runs
+
+The [independent-run scenario](e2e/plugin-agent-runs.md) maps the real plugin
+process, broker, native file lease and compiled runtime boundaries to focused
+offline tests. It covers explicit multi-turn tools, events/controls, ownership,
+revocation and cleanup without a live Desktop, user profile or paid provider.
+
 ### E2E-PLUGIN-project-roots
 
 The [project-root acceptance scenario](e2e/plugin-project-roots.md) covers the

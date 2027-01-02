@@ -179,6 +179,9 @@ impl ToolBudget {
 
     async fn session_semaphore(&self, session_id: &str) -> Arc<Semaphore> {
         let mut sessions = self.sessions.lock().await;
+        sessions.retain(|id, semaphore| {
+            !id.starts_with("plugin-agent:") || Arc::strong_count(semaphore) > 1
+        });
         sessions
             .entry(session_id.to_string())
             .or_insert_with(|| Arc::new(Semaphore::new(MAX_IN_FLIGHT_PER_SESSION)))
@@ -187,6 +190,9 @@ impl ToolBudget {
 
     async fn session_mutation_semaphore(&self, session_id: &str) -> Arc<Semaphore> {
         let mut sessions = self.session_mutations.lock().await;
+        sessions.retain(|id, semaphore| {
+            !id.starts_with("plugin-agent:") || Arc::strong_count(semaphore) > 1
+        });
         sessions
             .entry(session_id.to_string())
             .or_insert_with(|| Arc::new(Semaphore::new(MAX_IN_FLIGHT_MUTATIONS_PER_SESSION)))

@@ -76,6 +76,9 @@ pub fn is_sensitive_file_name(name: &str) -> bool {
 /// Whether a resolved path is blocked by the security denylist: either its
 /// file name matches, or it lives under a `.git/objects` tree.
 pub fn is_sensitive_path(path: &Path) -> bool {
+    if crate::plugin_agent::files::current().is_some_and(|policy| policy.check(path).is_err()) {
+        return true;
+    }
     if path
         .file_name()
         .and_then(|name| name.to_str())
@@ -139,7 +142,14 @@ pub fn configure_walker(walker: &mut WalkBuilder, ignore_root: &Path, scoped: bo
             let _ = walker.add_ignore(file);
         }
     }
+    let plugin_policy = crate::plugin_agent::files::current();
     walker.filter_entry(move |entry| {
+        if plugin_policy
+            .as_ref()
+            .is_some_and(|policy| policy.check(entry.path()).is_err())
+        {
+            return false;
+        }
         let Some(name) = entry.file_name().to_str() else {
             return true;
         };

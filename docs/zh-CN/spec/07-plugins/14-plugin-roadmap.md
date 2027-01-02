@@ -20,6 +20,8 @@ Local plugins usable → developer-friendly → marketplace distribution → sig
 - 权限声明显示
 
 ### R2 — Agent 扩展（部分 ✅）
+- [`agent.run` 首批](plugin-agent-runs.md)：独立显式上下文多轮执行、受限原生文件工具
+  和后台控制。持久会话、MCP/插件工具、扩展和委派后置，不代表完整对齐上游。
 - 完整的代理工具管道 ✅
 - 技能贡献被激活：声明的技能作为 `# Skills` 到达模型
   授予 `agent.prompt.inject` 时系统提示中的目录，以及模型
