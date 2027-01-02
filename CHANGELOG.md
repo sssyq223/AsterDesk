@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add optional automatic archival of idle chats after 7, 14, or 30 days, disabled
+  by default. Active and pinned chats remain visible, restored chats are not
+  immediately archived again, and chat history and workspace files are preserved.
+
 - Process plugins gain `fs.projectRoot` for independent, memory-only local
   project directory identities. Both read/write grants and `userSelected`
   policies are required; workspace switches revoke workspace grants, reload

@@ -46,6 +46,8 @@ export type SessionSummary = {
   /** Stable machine-readable reason why a native session cannot be continued. */
   readOnlyReason?: string;
   sideAskParent?: SideAskParent;
+  /** This catalog entry was created by a scheduled task run. */
+  scheduledRun?: boolean;
   title: string;
   /** Number of messages in the current canonical transcript. */
   messageCount: number;

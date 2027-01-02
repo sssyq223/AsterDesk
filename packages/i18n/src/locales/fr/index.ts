@@ -1035,6 +1035,10 @@ export const fr = {
     "dismiss": "Ignorer"
   },
   "settings": {
+    sessionAutoArchive: "Archiver automatiquement les discussions inactives",
+    sessionAutoArchiveDesc: "Archive les discussions sans activité depuis le délai choisi. Les discussions épinglées et actives restent visibles. Aucun historique ni fichier n'est supprimé.",
+    sessionAutoArchiveOff: "Désactivé",
+    sessionAutoArchiveDays: "Après {{days}} jours",
     voiceFavorite: "Favorite",
     voiceFavorites: "My favorites",
     voiceImport: "Import favorites (JSON)",

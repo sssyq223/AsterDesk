@@ -308,6 +308,7 @@ export function createSessionSlice({
       };
     });
     if (importedSideAskMeta) persistCurrentSidebar();
+    get().scanSessionAutoArchive({ runningSessionIds: result.runningSessionIds });
     return result;
   });
 

@@ -232,6 +232,16 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   is remaining. The threshold controls when a text-only paste becomes a
   temporary session-scratch file; it defaults to 600 characters and accepts
   integer values from 1 through 1,000,000.
+- **Sessions** card: optional idle-chat auto-archive after 7, 14, or 30 days.
+  Missing, invalid, or null values mean Off. Archive only changes sidebar
+  presentation; transcripts, attachments, and workspace files are preserved.
+  Empty, invalid-timestamp, active, opening, running, pinned, scheduled,
+  permission-pending, question-pending, queued, planned, and already archived
+  sessions are excluded. Startup and configuration changes use a fresh running
+  snapshot; ordinary refreshes scan at most once per ten minutes while enabled.
+  Restoring a session exempts its existing activity timestamp across restarts;
+  only new activity followed by another idle period makes it eligible again.
+  Disabling auto-archive or increasing its interval does not restore old archives.
 - **Prompt enhancement** is a card controlling the Composer's Enhance prompt
   action (ADR 0121). It carries a `Use a custom template` switch and the settings
   icon button the subagent rows use for editing, which opens an editor sheet

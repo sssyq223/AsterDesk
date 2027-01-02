@@ -1,3 +1,5 @@
+import { createSessionArchiveActions } from "./session-archive";
+
 import i18n from "i18next";
 import type {
   ProjectWorkspace,
@@ -29,7 +31,6 @@ import {
   projectIsCollapsed,
   projectIsPinned,
   projectWorkspaceFromPath,
-  sessionIsArchived,
   sessionIsPinned,
   sortProjects,
   sortSessions,
@@ -254,6 +255,7 @@ export function createProjectSlice({
   | "toggleSessionArchived"
   | "archiveSession"
   | "restoreSession"
+  | "scanSessionAutoArchive"
   | "renameSession"
   | "moveSessionProject"
   | "deleteSession"
@@ -278,6 +280,7 @@ export function createProjectSlice({
 > {
   const pendingDeletes = new Map<string, Promise<void>>();
   return {
+    ...createSessionArchiveActions({ get, set }, persistCurrentSidebar),
     activateProject: async (path, opts) => {
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
       const preserveConversation = runtime.isSessionSelectionForIntent(intent);
@@ -514,49 +517,6 @@ export function createProjectSlice({
       persistCurrentSidebar(get);
     },
 
-    toggleSessionArchived: (id) => {
-      if (!id) return;
-      set((state) => {
-        const archived = !sessionIsArchived(id, state.sessionMeta);
-        const sessionMeta = {
-          ...state.sessionMeta,
-          [id]: { ...(state.sessionMeta[id] || {}), archived },
-        };
-        const sessions = state.sessions.map((session) =>
-          session.id === id ? { ...session, archived } : session,
-        );
-        return { sessionMeta, sessions };
-      });
-      persistCurrentSidebar(get);
-    },
-
-    archiveSession: (id) => {
-      if (!id) return;
-      set((state) => ({
-        sessionMeta: {
-          ...state.sessionMeta,
-          [id]: { ...(state.sessionMeta[id] || {}), archived: true },
-        },
-        sessions: state.sessions.map((session) =>
-          session.id === id ? { ...session, archived: true } : session,
-        ),
-      }));
-      persistCurrentSidebar(get);
-    },
-
-    restoreSession: (id) => {
-      if (!id) return;
-      set((state) => ({
-        sessionMeta: {
-          ...state.sessionMeta,
-          [id]: { ...(state.sessionMeta[id] || {}), archived: false },
-        },
-        sessions: state.sessions.map((session) =>
-          session.id === id ? { ...session, archived: false } : session,
-        ),
-      }));
-      persistCurrentSidebar(get);
-    },
 
     renameSession: async (id, title) => {
       if (!id) return;
