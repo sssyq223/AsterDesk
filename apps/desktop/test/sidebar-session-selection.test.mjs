@@ -1206,3 +1206,317 @@ test("clamping an unmounted cache still allows the durable page to replace it", 
   assert.deepEqual(f.get().messages, fresh);
   assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), fresh);
 });
+
+function wakeDeliveryFixture() {
+  const f = fixture();
+  f.connectTranscriptLifecycle();
+  f.set({ runningSessions: {}, isRunning: false });
+  const { createReminderDeliveryHandler } = f.load(resolve(src, "lib/assistant-reminder-delivery.ts"));
+  const receive = createReminderDeliveryHandler({
+    publish: delivery => f.get().receiveTranscriptDelivery(delivery),
+    notify: () => assert.fail("idle delivery must not alert"),
+  });
+  return { ...f, receive };
+}
+
+const wakeDelivery = (sessionId = "old", suffix = "one") => ({ sessionId, message: {
+  id: `assistant-wake:${suffix}`, role: "assistant", status: "complete",
+  content: `How is the desk now? ${suffix}`, createdAt: "2027-01-02T00:01:00Z",
+} });
+const selectionReadOptions = { conversationLimit: 10, contentLimit: 65536, toolContentLimit: 4096, foldedToolDetails: true };
+const ids = rows => rows.map(row => row.id);
+
+test("wake delivery survives a pre-delivery prefetch and every warm selection frame", async () => {
+  const f = wakeDeliveryFixture();
+  const rows = [message("owner"), { ...message("hydrated"), role: "assistant", status: "complete", content: "x".repeat(70000) }];
+  const window = { messageStart: 40, hasMoreBefore: true, contentLimited: true };
+  const view = { messages: [message("older"), rows[0]], messageStart: 20, hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null };
+  f.set({ messages: rows, sessionHistory: { old: window } });
+  f.set({ transcriptViews: { old: view } });
+  assert.equal(f.get().transcriptViews.old, view, "establish the reading view after the authoritative fixture rewrite");
+  const awayRequest = f.request("a"), away = f.get().selectSession("a");
+  awayRequest.resolve(detail("a")); await away;
+  const pending = f.request("old");
+  const prefetched = f.runtime.loadSessionDetail("old", selectionReadOptions);
+  const delivery = wakeDelivery();
+  f.receive(delivery);
+  const start = f.snapshots.length;
+  const fresh = f.request("old");
+  const back = f.get().selectSession("old");
+  assert.deepEqual(ids(f.get().messages), [...ids(rows), delivery.message.id], "first warm frame must use the delivery-aware canonical cache");
+  pending.resolve({ session: { ...summary("old"), messages: rows, ...window } });
+  await flush();
+  assert.ok(f.get().messages.some(row => row.id === delivery.message.id));
+  fresh.resolve({ session: { ...summary("old"), messages: [...rows, delivery.message], ...window } });
+  await Promise.all([prefetched, back]);
+  const visible = state => f.load(resolve(src, "lib/transcript-reading.ts")).transcriptViewMessages(state.messages, state.transcriptViews.old);
+  for (const state of f.snapshots.slice(start).filter(state => state.activeSessionId === "old")) {
+    assert.ok(visible(state).some(row => row.id === delivery.message.id), "stale prefetch must never mask delivery");
+    assert.equal(state.messages.find(row => row.id === "hydrated").content.length, 70000);
+    assert.equal(state.sessionHistory.old.messageStart, 40);
+    assert.equal(state.sessionHistory.old.hasMoreBefore, true);
+    assert.equal(state.transcriptViews.old.messageStart, 20);
+  }
+  assert.deepEqual(ids(f.runtime.sessionTranscriptCache.get("old")), [...ids(rows), delivery.message.id]);
+  assert.deepEqual(ids(f.get().retainedTranscripts.old), [...ids(rows), delivery.message.id]);
+  assert.equal(f.get().selectingSessionId, undefined);
+});
+
+test("wake delivery keeps an unseen session cached without promoting a pane or page", async () => {
+  const f = wakeDeliveryFixture();
+  f.set({ page: "settings" });
+  const before = f.get();
+  const delivery = wakeDelivery("a");
+  f.receive(delivery);
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), [delivery.message]);
+  assert.equal(f.get().activeSessionId, "old");
+  assert.equal(f.get().page, "settings");
+  assert.equal(f.get().messages, before.messages);
+  assert.equal(f.get().retainedTranscripts.a, undefined);
+  assert.deepEqual(f.get().retainedSessionIds, ["old"]);
+  assert.deepEqual(f.reads, []);
+});
+
+for (const sessionId of ["old", "a"]) {
+  test(`wake delivery refreshes pre-delivery active/cold history without reselect (${sessionId})`, async () => {
+    const f = wakeDeliveryFixture();
+    const readOptions = [];
+    const getSession = f.api.getSession;
+    f.api.getSession = (id, options) => { readOptions.push(options); return getSession(id, options); };
+    const pending = f.request(sessionId);
+    const opening = f.get().selectSession(sessionId);
+    const delivery = wakeDelivery(sessionId);
+    f.receive(delivery);
+    const expected = ids(f.get().messages);
+    assert.ok(expected.includes(delivery.message.id));
+    assert.deepEqual(ids(f.runtime.sessionTranscriptCache.get(sessionId)), expected);
+    const fresh = f.request(sessionId);
+    const start = f.snapshots.length;
+    pending.resolve(detail(sessionId, [message("stale")]));
+    await flush();
+    assert.deepEqual(f.reads, [sessionId, sessionId], "delivery-revoked selection must automatically read fresh authoritative history");
+    assert.deepEqual(readOptions, [selectionReadOptions, selectionReadOptions], "replacement must preserve the physical latest-page read options");
+    assert.deepEqual(ids(f.get().messages), expected, "wake stays visible while replacement history is pending");
+    assert.deepEqual(ids(f.runtime.sessionTranscriptCache.get(sessionId)), expected);
+    const authoritative = [message("existing-older-owner"), message("existing-older-answer"), delivery.message];
+    fresh.resolve({ session: { ...summary(sessionId), messages: authoritative, messageStart: 40, hasMoreBefore: true } });
+    await opening;
+    assert.deepEqual(f.get().messages, authoritative);
+    assert.deepEqual(f.get().retainedTranscripts[sessionId], authoritative);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get(sessionId), authoritative);
+    assert.equal(f.get().sessionHistory[sessionId].messageStart, 40);
+    assert.equal(f.get().sessionHistory[sessionId].hasMoreBefore, true);
+    assert.equal(f.runtime.sessionHistoryCache.get(sessionId).messageStart, 40);
+    assert.equal(f.runtime.sessionHistoryCache.get(sessionId).hasMoreBefore, true);
+    assert.ok(f.snapshots.slice(start).every(state => state.messages.some(row => row.id === delivery.message.id)));
+    assert.equal(f.get().selectingSessionId, undefined);
+    assert.equal(f.selections.length, 1, "history recovery must not require a second user selection");
+  });
+}
+
+test("wake delivery invalidates stale background detail even when it settles before selection", async () => {
+  const f = wakeDeliveryFixture();
+  f.runtime.cacheSessionTranscript("a", [message("owner")]);
+  const stale = f.request("a"), prefetch = f.runtime.loadSessionDetail("a", selectionReadOptions);
+  const delivery = wakeDelivery("a");
+  f.receive(delivery);
+  stale.resolve(detail("a", [message("owner")]));
+  await prefetch;
+  assert.deepEqual(ids(f.runtime.sessionTranscriptCache.get("a")), ["owner", delivery.message.id]);
+  const fresh = f.request("a"), opening = f.get().selectSession("a");
+  assert.deepEqual(ids(f.get().messages), ["owner", delivery.message.id]);
+  fresh.resolve(detail("a", [message("owner"), delivery.message]));
+  await opening;
+});
+
+for (const change of ["delete", "revision"]) {
+  test(`wake delivery duplicate does not invalidate a future authoritative ${change} or pin old rows`, async () => {
+    const f = wakeDeliveryFixture();
+    const delivery = wakeDelivery();
+    f.receive(delivery);
+    const pending = f.request("old"), refresh = f.get().selectSession("old");
+    f.receive({ ...delivery, message: { ...delivery.message }, recovered: true });
+    const fresh = change === "delete" ? [message("durable-owner")]
+      : [message("durable-owner"), { ...delivery.message, content: "Edited durable reply", activeRevision: 2 }];
+    pending.resolve(detail("old", fresh));
+    await refresh;
+    assert.deepEqual(f.get().messages, fresh, "duplicate transport delivery must not fence this legitimate read");
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), fresh);
+    const awayRequest = f.request("a"), away = f.get().selectSession("a");
+    awayRequest.resolve(detail("a")); await away;
+    const backRequest = f.request("old"), back = f.get().selectSession("old");
+    assert.deepEqual(f.get().messages, fresh, "warm reveal must not resurrect an old wake body");
+    backRequest.resolve(detail("old", fresh)); await back;
+    assert.deepEqual(f.get().messages, fresh);
+  });
+}
+
+test("wake delivery orders successive messages, deduplicates by session, and survives quick navigation", async () => {
+  const f = wakeDeliveryFixture();
+  const first = wakeDelivery("a", "first"), second = wakeDelivery("a", "second");
+  const pendingA = f.request("a"), selectA = f.get().selectSession("a");
+  f.receive(first); f.receive(second); f.receive({ ...first, message: { ...first.message } });
+  const pendingB = f.request("b"), selectB = f.get().selectSession("b");
+  f.receive(wakeDelivery("b", "first"));
+  pendingB.resolve(detail("b", [wakeDelivery("b", "first").message])); await selectB;
+  pendingA.resolve(detail("a", [])); await selectA;
+  assert.equal(f.get().activeSessionId, "b");
+  assert.deepEqual(ids(f.get().messages), [first.message.id]);
+  assert.deepEqual(ids(f.runtime.sessionTranscriptCache.get("a")), [first.message.id, second.message.id]);
+  assert.deepEqual(ids(f.get().retainedTranscripts.a), [first.message.id, second.message.id]);
+  const backRequest = f.request("a"), back = f.get().selectSession("a");
+  assert.deepEqual(ids(f.get().messages), [first.message.id, second.message.id]);
+  backRequest.resolve(detail("a", [first.message, second.message])); await back;
+  assert.deepEqual(ids(f.get().messages), [first.message.id, second.message.id]);
+});
+
+test("wake delivery shares canonical state with subsequent real background agent events", async () => {
+  const f = wakeDeliveryFixture();
+  const { createEventsSlice } = f.load(resolve(src, "stores/slices/events-slice.ts"));
+  Object.assign(f.get(), createEventsSlice({ get: f.get, set: f.set, runtime: f.runtime,
+    withoutRecordKey: (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
+    flushPendingSessionConfiguration: async () => {}, triggerAutoTitleSummarization: async () => {},
+  }), { refreshQueuedPrompts: async () => {}, latestTurnResults: {} });
+  const awayRequest = f.request("a"), away = f.get().selectSession("a");
+  awayRequest.resolve(detail("a")); await away;
+  const delivery = wakeDelivery();
+  f.receive(delivery);
+  const answer = { ...message("background-answer"), role: "assistant", status: "complete" };
+  f.get().handleAgentEvent({ sessionId: "old", turnId: "background-turn", ts: 1, event: { type: "message_start", message: { ...answer, status: "streaming", content: "Working" } } });
+  f.get().handleAgentEvent({ sessionId: "old", turnId: "background-turn", ts: 2, event: { type: "message_end", message: answer } });
+  assert.deepEqual(ids(f.get().messages), ["a"], "background events never leak into the active session");
+  assert.deepEqual(ids(f.runtime.sessionTranscriptCache.get("old")), ["old", delivery.message.id, answer.id]);
+  const backRequest = f.request("old"), back = f.get().selectSession("old");
+  assert.deepEqual(ids(f.get().messages), ["old", delivery.message.id, answer.id]);
+  backRequest.resolve(detail("old", [message("old"), delivery.message, answer])); await back;
+});
+
+test("wake delivery keeps runtime eviction at twenty and retained panes at four", async () => {
+  const f = wakeDeliveryFixture();
+  for (let i = 0; i < 25; i++) f.receive(wakeDelivery(`unseen-${i}`, String(i)));
+  assert.equal(f.runtime.sessionTranscriptCache.size, 20);
+  assert.equal(f.runtime.sessionTranscriptCache.has("unseen-0"), false);
+  assert.equal(f.runtime.sessionTranscriptCache.has("unseen-24"), true);
+  assert.deepEqual(f.get().retainedSessionIds, ["old"]);
+  assert.deepEqual(Object.keys(f.get().retainedTranscripts), ["old"]);
+  assert.deepEqual(Object.keys(f.get().transcriptViews), []);
+  f.set({ sessions: [...f.get().sessions, ...Array.from({ length: 6 }, (_, i) => summary(`pane-${i}`))] });
+  f.api.getSession = async id => detail(id, [wakeDelivery(id, id).message]);
+  for (let i = 0; i < 6; i++) {
+    const id = `pane-${i}`;
+    f.receive(wakeDelivery(id, id));
+    await f.get().selectSession(id);
+    assert.ok(f.get().retainedSessionIds.length <= 4);
+    assert.ok(Object.keys(f.get().retainedTranscripts).length <= 4);
+    assert.ok(f.runtime.sessionTranscriptCache.size <= 20);
+  }
+  assert.equal(f.get().retainedSessionIds.length, 4);
+  assert.equal(f.get().retainedTranscripts["pane-0"], undefined);
+});
+
+test("wake delivery and held reads cannot revive a retired assistant identity", async () => {
+  const f = wakeDeliveryFixture();
+  const pending = f.request("a"), prefetch = f.runtime.loadSessionDetail("a", selectionReadOptions);
+  f.runtime.forgetRetiredAssistant("a");
+  f.receive(wakeDelivery("a"));
+  pending.resolve(detail("a", [message("retired")])); await prefetch;
+  assert.equal(f.runtime.sessionTranscriptCache.has("a"), false);
+  assert.equal(f.get().retainedTranscripts.a, undefined);
+  assert.deepEqual(ids(f.get().messages), ["old"]);
+});
+
+for (const recreateHandler of [false, true]) {
+  test(`wake delivery replay after authoritative delete stays deleted (recreate handler=${recreateHandler})`, async () => {
+    const f = wakeDeliveryFixture();
+    const delivery = wakeDelivery();
+    f.receive(delivery);
+    const deletion = f.request("old"), deleting = f.get().selectSession("old");
+    const durable = [message("owner-after-delete")];
+    deletion.resolve(detail("old", durable)); await deleting;
+    assert.deepEqual(f.get().messages, durable);
+    const { createReminderDeliveryHandler } = f.load(resolve(src, "lib/assistant-reminder-delivery.ts"));
+    const receive = recreateHandler ? createReminderDeliveryHandler({
+      publish: incoming => f.get().receiveTranscriptDelivery(incoming),
+      notify: () => assert.fail("idle replay must not alert"),
+    }) : f.receive;
+    receive({ ...delivery, message: { ...delivery.message }, recovered: true });
+    assert.deepEqual(f.get().messages, durable, "a replayed receipt must not resurrect a durably deleted wake");
+    assert.deepEqual(f.get().retainedTranscripts.old, durable);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), durable);
+    const pending = f.request("old"), refresh = f.get().selectSession("old");
+    receive({ ...delivery, message: { ...delivery.message } });
+    const newer = [message("new-authoritative-owner")];
+    pending.resolve(detail("old", newer)); await refresh;
+    assert.deepEqual(f.get().messages, newer, "old receipt replays must not fence a valid fresh read");
+    assert.deepEqual(f.get().retainedTranscripts.old, newer);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), newer);
+    assert.deepEqual(f.reads, ["old", "old"]);
+  });
+}
+
+test("wake delivery cold follow-up failure is observable, keeps the wake, and allows later recovery", async () => {
+  const f = wakeDeliveryFixture();
+  const stale = f.request("a"), opening = f.get().selectSession("a");
+  const outcome = opening.then(() => ({ error: null }), error => ({ error }));
+  const delivery = wakeDelivery("a");
+  f.receive(delivery);
+  const fresh = f.request("a");
+  stale.resolve(detail("a", [message("stale")]));
+  await flush();
+  assert.deepEqual(f.reads, ["a", "a"], "cold selection must attempt the follow-up read");
+  const failure = Error("authoritative follow-up unavailable");
+  fresh.reject(failure);
+  assert.equal((await outcome).error, failure, "selection exposes the replacement history error to its caller");
+  assert.deepEqual(f.get().messages, [delivery.message]);
+  assert.deepEqual(f.get().retainedTranscripts.a, [delivery.message]);
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), [delivery.message]);
+  assert.equal(f.get().selectingSessionId, undefined);
+  const retry = f.request("a"), recovering = f.get().selectSession("a");
+  const durable = [message("existing-owner"), delivery.message];
+  retry.resolve({ session: { ...summary("a"), messages: durable, messageStart: 20, hasMoreBefore: true } });
+  await recovering;
+  assert.deepEqual(f.get().messages, durable);
+  assert.equal(f.get().sessionHistory.a.messageStart, 20);
+  assert.equal(f.get().sessionHistory.a.hasMoreBefore, true);
+});
+
+test("wake delivery abandoned cold selection never starts a replacement or leaks after navigation", async () => {
+  const f = wakeDeliveryFixture();
+  const stale = f.request("a"), opening = f.get().selectSession("a");
+  const delivery = wakeDelivery("a");
+  f.receive(delivery);
+  f.request("a");
+  const destination = f.request("b"), away = f.get().selectSession("b");
+  destination.resolve(detail("b")); await away;
+  const start = f.snapshots.length;
+  stale.resolve(detail("a", [message("stale")])); await opening;
+  await flush();
+  assert.deepEqual(f.reads, ["a", "b"], "cancelled navigation must not dispatch a replacement history read");
+  assert.equal(f.get().activeSessionId, "b");
+  assert.deepEqual(ids(f.get().messages), ["b"]);
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), [delivery.message]);
+  assert.ok(f.snapshots.slice(start).every(state => state.activeSessionId === "b" && ids(state.messages).join() === "b"));
+});
+
+test("wake delivery identity retention is bounded while recent deletion replays stay suppressed", async () => {
+  const f = wakeDeliveryFixture();
+  const deliveries = Array.from({ length: 257 }, (_, index) => wakeDelivery("old", `receipt-${index}`));
+  for (const delivery of deliveries) f.receive(delivery);
+  const pending = f.request("old"), refresh = f.get().selectSession("old");
+  pending.resolve(detail("old", [])); await refresh;
+  f.receive(deliveries.at(-1));
+  assert.deepEqual(f.get().messages, [], "recent replay must respect authoritative deletion");
+  f.receive(deliveries[0]);
+  assert.deepEqual(ids(f.get().messages), [deliveries[0].message.id], "identity retention must not grow beyond 256 receipts");
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), f.get().messages);
+});
+
+test("wake delivery cannot recreate a deleted session cache or retained pane", () => {
+  const f = wakeDeliveryFixture();
+  f.set({ sessionDeletionStates: { a: "deleted" } });
+  f.receive(wakeDelivery("a"));
+  assert.equal(f.runtime.sessionTranscriptCache.has("a"), false);
+  assert.equal(f.get().retainedTranscripts.a, undefined);
+  assert.deepEqual(ids(f.get().messages), ["old"]);
+  assert.deepEqual(f.reads, []);
+});

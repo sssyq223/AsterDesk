@@ -25,6 +25,7 @@ import {
 import type { ComposerDraftSnapshot } from "../../lib/composer-smart-stop";
 import { formatToolValue } from "../../lib/tool-display";
 import { recordPaneTranscript } from "../../lib/session-panes";
+import { mergeReminderDelivery, type ReminderDelivery } from "../../lib/assistant-reminder-delivery";
 import type { AppState, SessionHistoryWindow } from "../app-state";
 import type { StoreAccess } from "../slices/types";
 
@@ -78,6 +79,7 @@ export type SessionRuntime = {
     window?: SessionHistoryWindow,
   ) => void;
   syncTranscriptProjection: (state: AppState, previous: AppState) => void;
+  receiveTranscriptDelivery: (delivery: ReminderDelivery) => void;
   /** Revoke reads and snapshots predating an authoritative transcript change. */
   invalidateSessionTranscript: (id: string) => () => boolean;
   forgetDeletedSession: (id: string) => void;
@@ -142,7 +144,9 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const sessionDetailLoads = new Map<string, Promise<SessionDetailRead>>();
   const displayedDetailRequests = new Map<string, string>();
   const retiredAssistantIds = new Set<string>();
-  const sessionReadGenerations = new Map<string, number>();
+  const sessionReadGenerations = new Map<string, { delivery: boolean }>();
+  // Subscription recreation must not replay recently deleted durable rows.
+  const deliveredMessageIds = new Set<string>();
   const toolStartsByCallId = new Map<string, ToolStart>();
   const optimisticUserMessageIdsBySession = new Map<string, Set<string>>();
   const emptyOptimisticMessageIds = new Set<string>();
@@ -153,19 +157,24 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
 
   // A switch can try to save the visible frame while its replacement is pending.
   const obsoleteFrames = new WeakMap<UiMessage[], string>();
-  function invalidateSessionTranscript(id: string): () => boolean {
-    const generation = (sessionReadGenerations.get(id) ?? 0) + 1;
+  function revokeSessionReads(id: string, delivery = false): () => boolean {
+    const generation = { delivery };
     sessionReadGenerations.set(id, generation);
-    const state = get();
-    if (state.activeSessionId === id) obsoleteFrames.set(state.messages, id);
     displayedDetailRequests.delete(id);
     for (const key of sessionDetailLoads.keys()) {
       if (JSON.parse(key)[0] === id) sessionDetailLoads.delete(key);
     }
+    return () => sessionReadGenerations.get(id) === generation;
+  }
+
+  function invalidateSessionTranscript(id: string): () => boolean {
+    const isCurrent = revokeSessionReads(id);
+    const state = get();
+    if (state.activeSessionId === id) obsoleteFrames.set(state.messages, id);
     sessionTranscriptCache.delete(id);
     sessionHistoryCache.delete(id);
     liveSessionTranscripts.delete(id);
-    return () => sessionReadGenerations.get(id) === generation;
+    return isCurrent;
   }
 
   function forgetRetiredAssistant(id: string): void {
@@ -239,7 +248,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     options?: SessionHistoryReadOptions,
   ): Promise<SessionDetailRead> {
     if (retiredAssistantIds.has(id)) return Promise.resolve({ session: null });
-    const generation = sessionReadGenerations.get(id) ?? 0;
+    const generation = sessionReadGenerations.get(id);
     const requestKey = JSON.stringify([id, options?.messageBefore ?? null,
       options?.messageAround ?? null, options?.messageLimit ?? null,
       options?.conversationLimit ?? null, options?.contentLimit ?? null,
@@ -254,8 +263,16 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     const request = api.getSession(id, options).then((detail) => {
       // A forgotten prefetch must not publish its result or revive a retired cache.
       if (retiredAssistantIds.has(id)) return { session: null };
-      if ((sessionReadGenerations.get(id) ?? 0) !== generation ||
-          sessionDetailLoads.get(requestKey) !== request) return { session: null, superseded: true };
+      const currentGeneration = sessionReadGenerations.get(id);
+      if (currentGeneration !== generation || sessionDetailLoads.get(requestKey) !== request) {
+        // Delivery supersedes the old page, not the user's entry. Hand the
+        // still-owned selection to a fresh read so cold history stays reachable.
+        if (currentGeneration !== generation && currentGeneration?.delivery &&
+            pendingSessionSelection?.id === id && navigationIntents.isCurrent(pendingSessionSelection.intent) &&
+            options?.conversationLimit && options.messageBefore === undefined && options.messageAround === undefined &&
+            get().sessionDeletionStates?.[id] !== "deleted") return loadSessionDetail(id, options);
+        return { session: null, superseded: true };
+      }
       if (detail.session && options?.messageBefore === undefined && displayedDetailRequests.get(id) === requestKey) {
         const state = get();
         const current = state.activeSessionId === id ? state.messages
@@ -335,15 +352,37 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
 
   async function loadFullSessionMessages(id: string, cache = true): Promise<UiMessage[] | null> {
     if (retiredAssistantIds.has(id)) return null;
-    const generation = sessionReadGenerations.get(id) ?? 0;
+    const generation = sessionReadGenerations.get(id);
     const detail = await api.getSession(id);
-    if (retiredAssistantIds.has(id) || (sessionReadGenerations.get(id) ?? 0) !== generation || !detail.session) return null;
+    if (retiredAssistantIds.has(id) || sessionReadGenerations.get(id) !== generation || !detail.session) return null;
     const messages = detail.session.messages ?? [];
     if (cache) cacheSessionTranscript(id, messages, {
         messageStart: 0,
         hasMoreBefore: false,
       });
     return messages;
+  }
+
+  /** Persisted deliveries share the canonical cache without starting a live turn. */
+  function receiveTranscriptDelivery(delivery: ReminderDelivery): void {
+    const { sessionId, message } = delivery;
+    const state = get();
+    if (retiredAssistantIds.has(sessionId) || state.sessionDeletionStates?.[sessionId] === "deleted") return;
+    const key = JSON.stringify([sessionId, message.id]);
+    if (deliveredMessageIds.has(key)) return;
+    deliveredMessageIds.add(key);
+    if (deliveredMessageIds.size > 256) deliveredMessageIds.delete(deliveredMessageIds.values().next().value!);
+    const current = state.activeSessionId === sessionId ? state.messages
+      : sessionTranscriptCache.get(sessionId) ?? state.retainedTranscripts[sessionId] ?? [];
+    if (!current.some(row => row.id === message.id)) {
+      // Detach pre-delivery reads, but keep pages/bodies and let later durable
+      // reads replace this projection normally (including edits and deletions).
+      revokeSessionReads(sessionId, true);
+      cacheSessionTranscript(sessionId, [...current, message],
+        sessionHistoryCache.get(sessionId) ?? state.sessionHistory[sessionId]);
+    }
+    // Only existing panes are mirrored; unseen sessions use the bounded cache.
+    set(current => mergeReminderDelivery(current, delivery));
   }
 
   function insertOptimisticUserMessage(sessionId: string, message: UiMessage): void {
@@ -555,6 +594,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     liveSessionTranscripts,
     sessionHistoryCache,
     syncTranscriptProjection,
+    receiveTranscriptDelivery,
     invalidateSessionTranscript,
     forgetDeletedSession: (id) => {
       // Workspace alignment may still be awaiting the host after selection settles.

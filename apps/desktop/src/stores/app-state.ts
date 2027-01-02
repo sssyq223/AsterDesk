@@ -31,6 +31,7 @@ import type {
   SessionThinkingLevel,
   UiMessage,
 } from "@asterdesk/shared";
+import type { ReminderDelivery } from "../lib/assistant-reminder-delivery";
 import type { SettingsTabId } from "../lib/settings-search";
 import type { TranscriptSearchTarget, TranscriptView } from "../lib/transcript-reading";
 import type {
@@ -230,6 +231,7 @@ export type AppState = {
   bootstrap: () => Promise<void>;
   refreshSessions: (options?: RefreshSessionsOptions) => Promise<void>;
   refreshSessionTranscript: (id: string) => Promise<void>;
+  receiveTranscriptDelivery: (delivery: ReminderDelivery) => void;
   prefetchSession: (id: string) => Promise<void>;
   navigateTranscript: (target: Omit<TranscriptSearchTarget, "requestId">) => Promise<void>;
   loadTranscriptPage: (sessionId: string, direction: "before" | "after") => Promise<void>;

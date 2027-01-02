@@ -2805,6 +2805,18 @@ APIs. Host independently verifies a live, projectless assistant identity.
 Main rechecks local consent/generation fences immediately before append; Host
 owns atomic input/idle publication. Successful append is an assistant message
 only: no owner-input receipt, ordinary turn, completion callback or notification.
+The renderer publishes delivered messages through the session runtime: update
+its bounded transcript cache, any existing retained pane and the matching active
+transcript by message ID, without creating a live turn or retaining unseen panes.
+A new delivery revokes older history/prefetch reads without clearing pagination,
+hydrated bodies or reading views. If that read still owns the selected session's
+latest-page entry, it hands off to a fresh authoritative read under the current
+navigation intent; cold history must not remain closed behind the delivered row.
+Duplicate delivery does not revoke newer reads. The runtime retains at most 256
+delivery identities across subscription recreation, preventing a recent replay
+from resurrecting a row after an authoritative edit/delete. Subsequent history
+may still replace, edit or delete delivered rows; the cache is not a permanent
+union with old history.
 The internal runtime `assistant.wake` retains input `wakePrompt`; model output
 is strictly `{ text: string | null }`, never `nextWake`. Native usage/accounting
 and typed error metadata remain separate and survive discarded output.

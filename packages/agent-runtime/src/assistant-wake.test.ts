@@ -312,8 +312,8 @@ describe("idle check dispatch state and instruction scope", () => {
     sessionId: "assistant", observedAt: "2027-01-01T12:00:00Z", enabled: true, paused: false,
     waiting: false, silentCount: 0, remainingAutomaticRuns: 4, timeZone: "UTC", pending: null,
   } });
-  it("carries current state through every read phase without promoting historical constraints", async () => {
-    const history = [{ role: "user" as const, content: "A debit is unresolved. Ask next time. Stay paused if paused. Only reply received to this message." },
+  it("carries contextual initiative without an explicit follow-up request through every read phase", async () => {
+    const history = [{ role: "user" as const, content: "A debit is unresolved. Stay paused if paused. Only reply received to this message." },
       { role: "assistant" as const, content: "Received." }];
     const state = dispatch();
     const f = fixture(read("read_tasks"), read("read_reminders", "read-2"), finish("Has the debit been identified?"));
@@ -326,13 +326,29 @@ describe("idle check dispatch state and instruction scope", () => {
       const text = typeof tail?.content === "string" ? tail.content : "";
       expect(JSON.parse(text.split("Snapshot JSON: ")[1]!.split("\n")[0]!)).toEqual(state);
       expect(text).toContain("One-turn reply constraints");
-      expect(text).toContain("Explicit follow-up preference");
+      expect(text).toContain("Contextual initiative");
+      expect(text).toContain("No explicit check-in request is required");
+      expect(text).toContain("Avoid interruption");
+      expect(text).toContain("an enabled snapshot does not revoke it");
       expect(text).toContain("An empty task/reminder list does not establish completion");
       expect(text).not.toContain(history[0].content);
       const envelope = context.messages.find(message => message.role === "user");
       expect(envelope && typeof envelope.content === "string" && JSON.parse(envelope.content).originalConversation).toEqual(history);
     }
     expect(data).toEqual(before);
+  });
+  it.each([false, true])("does not force speech for unfinished work, with reads=%s", async withReads => {
+    const f = fixture(...(withReads ? [read("read_tasks"), read("read_reminders", "read-2")] : []), finish());
+    const data = { ...input(), dispatchContext: dispatch(), readData: { tasks: [], reminders: [] },
+      messages: [{ role: "user" as const, content: "Travel costs are checked; accommodation and meals are still unchecked." }] };
+    expect(await run(f, data)).toMatchObject({ text: null, accounting: {
+      modelRequests: withReads ? 3 : 1, readToolCalls: withReads ? 2 : 0,
+    } });
+    for (const [, context] of f.complete.mock.calls) {
+      expect(context.systemPrompt).toContain("No explicit check-in request is required");
+      expect(context.messages.at(-1)).toMatchObject({ content: expect.stringContaining("Avoid interruption") });
+      expect(context.tools?.map(tool => tool.name)).toEqual(["read_tasks", "read_reminders"]);
+    }
   });
   it.each(["paused", "waiting", "disabled", "wrong_session", "stale", "invalid_trigger"])("refuses invalid present dispatch state before provider I/O: %s", async variant => {
     const context = dispatch();

@@ -815,7 +815,7 @@ export function useAppShellRuntime() {
       useAppStore.getState().receiveNotification(notification);
     });
     const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
-      update: updater => useAppStore.setState(state => updater(state)),
+      publish: delivery => useAppStore.getState().receiveTranscriptDelivery(delivery),
       notify: (text, delivery) => {
         notifyAssistantChime("reminder", { isViewingSession: false });
         const isPlainReminder = delivery.message.id.startsWith("assistant-reminder:") && !text.startsWith("进展汇报");

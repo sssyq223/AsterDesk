@@ -42,7 +42,7 @@ export function mergeReminderDelivery<T extends Transcript>(state: T, delivery: 
 
 /** Bound renderer-only notification dedup; durable message dedup remains Host-owned. */
 export function createReminderDeliveryHandler(ports: {
-  update: (updater: (state: Transcript) => Transcript) => void;
+  publish: (delivery: ReminderDelivery) => void;
   notify: (text: string, delivery: ReminderDelivery) => void;
 }) {
   const seen = new Set<string>();
@@ -57,7 +57,7 @@ export function createReminderDeliveryHandler(ports: {
     const isIdleChat = message.role === "assistant" && message.status === "complete" &&
       message.id.startsWith("assistant-wake:");
     if (!isReminder && !isTaskNotice && !isNaturalFollowUp && !isIdleChat) return;
-    ports.update(state => mergeReminderDelivery(state, delivery));
+    ports.publish(delivery);
     // Background chat only updates its transcript; never emit alerts or a chime.
     if (isNaturalFollowUp || isIdleChat || message.role !== "assistant") return;
     const key = JSON.stringify([delivery.sessionId, message.id]);

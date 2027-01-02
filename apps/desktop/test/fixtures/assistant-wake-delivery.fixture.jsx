@@ -31,7 +31,7 @@ window.fixtureDone = (async () => {
   syncAssistantSessionIds({ primarySessionId: "assistant", sessions: [{ sessionId: "assistant" }] });
   useAppStore.setState({ activeSessionId: "assistant", messages: [owner], retainedTranscripts: { assistant: [owner] } });
   const off = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
-    update: updater => useAppStore.setState(state => updater(state)), notify: text => alerts.push(text),
+    publish: delivery => useAppStore.getState().receiveTranscriptDelivery(delivery), notify: text => alerts.push(text),
   }));
   const root = createRoot(document.getElementById("root"));
   await act(async () => root.render(<Harness />));

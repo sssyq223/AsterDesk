@@ -9,7 +9,7 @@ register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { createAssistantController } = await import('../electron/main/services/assistant-controller.ts');
 const { MISSED_SCHEDULE_GRACE_MS } = await import('../electron/main/services/assistant-tasks.ts');
 const { assistantWorkLink } = await import('@asterdesk/chat-ui/assistant-work');
-const { createReminderDeliveryHandler } = await import('../src/lib/assistant-reminder-delivery.ts');
+const { createReminderDeliveryHandler, mergeReminderDelivery } = await import('../src/lib/assistant-reminder-delivery.ts');
 const require = createRequire(import.meta.url);
 const { createActions } = require('../../../plugins/session-orchestrator-local/actions.js');
 
@@ -237,7 +237,7 @@ test('scheduled dispatch books directly without confirmation, freezes startAt/mo
   let liveState = { activeSessionId: 'assistant', messages: [] };
   const toasts = [];
   const receive = createReminderDeliveryHandler({
-    update: updater => { liveState = updater(liveState); },
+    publish: delivery => { liveState = mergeReminderDelivery(liveState, delivery); },
     notify: text => toasts.push(text),
   });
   for (const item of f.deliveredMessages) receive(item);

@@ -12,7 +12,7 @@ const { DesktopAgentRuntime } = await import('../../../packages/agent-runtime/di
 
 const MIN = 60_000;
 const reads = ['read_tasks', 'read_reminders'];
-const pausedOwner = '两笔扣款还没核对，之后请主动问进度；但现在保持暂停，这一轮仅回复收到。';
+const pausedOwner = '两笔扣款还没核对；但现在保持暂停，这一轮仅回复收到。';
 const completedOwner = '两笔扣款金额已经核对并处理完成，不用再跟进。';
 const followUp = '那两笔扣款金额核对出来了吗？';
 const deferred = () => {
@@ -101,7 +101,7 @@ async function fixture(t, api) {
       const rows = body.messages ?? body.input ?? [];
       const trusted = rows.filter(row => row.role === 'system' || row.role === 'developer').map(wireText);
       const system = trusted.join('\n\n'), tail = trusted.at(-1);
-      for (const marker of ['# Current idle check state', 'One-turn reply constraints', 'Explicit follow-up preference']) {
+      for (const marker of ['# Current idle check state', 'One-turn reply constraints', 'Contextual initiative', 'No explicit check-in request is required', 'Avoid interruption']) {
         assert.ok(tail.includes(marker), `every HTTP request tail must include ${marker}`);
       }
       const snapshotLine = tail.split('\n').find(line => line.startsWith('Snapshot JSON: '));
@@ -121,6 +121,8 @@ async function fixture(t, api) {
       assert.ok(envelope.originalConversation.some(row => row.content === pausedOwner), 'history must retain the earlier paused one-turn request');
       assert.equal(envelope.originalConversation.filter(row => row.role === 'user').at(-1).content,
         current.completed ? completedOwner : pausedOwner);
+      assert.ok(envelope.wakePrompt.includes('No explicit check-in request is required'), 'Main must forward the same contextual initiative policy');
+      assert.ok(envelope.wakePrompt.includes('Prefer silence'), 'Main must retain the interruption trade-off');
       assert.ok(system.includes(`Read calls remaining: ${index === 1 ? 2 : 0}.`), 'read budget must be current on every request');
       const declared = body.tools.map(tool => tool.function?.name ?? tool.name).sort();
       assert.deepEqual(declared, [...reads].sort(), 'no action, scheduling, or write tool may escape the isolated boundary');

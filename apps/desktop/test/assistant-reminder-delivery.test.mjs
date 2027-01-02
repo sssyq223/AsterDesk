@@ -11,7 +11,7 @@ test('a recovered follow-up updates open chat once without alerting, even on dup
   let state = { activeSessionId: 'assistant', messages: [] };
   const notify = [];
   const receive = createReminderDeliveryHandler({
-    update: update => { state = update(state); },
+    publish: delivery => { state = mergeReminderDelivery(state, delivery); },
     notify: text => notify.push(text),
   });
   receive({ sessionId: 'assistant', message, recovered: true });
@@ -45,7 +45,7 @@ test('reminder delivery preserves streaming state, pending approval and composer
 test('renderer notifications are deduplicated and never switch sessions', () => {
   let state = { activeSessionId: 'other', messages: [], isRunning: true };
   const notices = [];
-  const receive = createReminderDeliveryHandler({ update: updater => { state = updater(state); }, notify: text => notices.push(text) });
+  const receive = createReminderDeliveryHandler({ publish: delivery => { state = mergeReminderDelivery(state, delivery); }, notify: text => notices.push(text) });
   receive(reminder); receive(reminder);
   assert.equal(state.activeSessionId, 'other'); assert.deepEqual(state.messages, []);
   assert.deepEqual(notices, ['Reminder: drink water']);
@@ -92,7 +92,7 @@ for (const activeSessionId of ['assistant', 'another-chat']) {
     const alerts = [];
     let chimes = 0;
     const receive = createReminderDeliveryHandler({
-      update: update => { state = update(state); },
+      publish: delivery => { state = mergeReminderDelivery(state, delivery); },
       notify: text => { alerts.push(text); chimes++; },
     });
     receive(event); receive(event);
@@ -105,7 +105,7 @@ for (const activeSessionId of ['assistant', 'another-chat']) {
 }
 test('natural follow-up namespace does not accept lookalike IDs or non-assistant messages', () => {
   let state = { activeSessionId: 'assistant', messages: [] };
-  const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('no alert') });
+  const receive = createReminderDeliveryHandler({ publish: delivery => { state = mergeReminderDelivery(state, delivery); }, notify: () => assert.fail('no alert') });
   receive({ ...reminder, message: { ...reminder.message, id: 'assistant-natural-followup-impostor:one' } });
   receive({ ...reminder, message: { ...reminder.message, id: 'assistant-natural-followup:one', role: 'user' } });
   assert.deepEqual(state.messages, []);
@@ -117,7 +117,7 @@ for (const recovered of [false, true]) {
     const draft = { text: 'Keep my draft' }, approvals = { permission: {} };
     let state = { activeSessionId: 'assistant', messages: [], retainedTranscripts: { assistant: [] },
       isRunning: false, draft, pendingPermissions: approvals };
-    const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('idle chat must not notify') });
+    const receive = createReminderDeliveryHandler({ publish: delivery => { state = mergeReminderDelivery(state, delivery); }, notify: () => assert.fail('idle chat must not notify') });
     receive({ sessionId: 'assistant', message, recovered });
     receive({ sessionId: 'assistant', message, recovered: !recovered });
     assert.deepEqual(state.messages, [message]);
@@ -132,7 +132,7 @@ test('background idle delivery stays in its retained session and remains dedupli
   const message = { ...reminder.message, id: 'assistant-wake:wake-background' };
   const other = { id: 'other-owner', role: 'user', content: 'Other session' };
   let state = { activeSessionId: 'other', messages: [other], retainedTranscripts: { assistant: [], other: [other] } };
-  const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('no alert') });
+  const receive = createReminderDeliveryHandler({ publish: delivery => { state = mergeReminderDelivery(state, delivery); }, notify: () => assert.fail('no alert') });
   receive({ sessionId: 'assistant', message });
   assert.deepEqual(state.messages, [other]);
   assert.equal(state.activeSessionId, 'other');
@@ -144,7 +144,7 @@ test('background idle delivery stays in its retained session and remains dedupli
 
 test('idle delivery rejects wrong namespaces, roles and incomplete messages', () => {
   let state = { activeSessionId: 'assistant', messages: [] };
-  const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('no alert') });
+  const receive = createReminderDeliveryHandler({ publish: delivery => { state = mergeReminderDelivery(state, delivery); }, notify: () => assert.fail('no alert') });
   for (const extra of [
     { id: 'assistant-wake-impostor:one' },
     { id: 'assistant-wake:wake-one', role: 'user' },

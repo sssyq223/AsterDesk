@@ -129,6 +129,7 @@ export function createSessionSlice({
   AppState,
   | "refreshSessions"
   | "refreshSessionTranscript"
+  | "receiveTranscriptDelivery"
   | "restorePendingPlan"
   | "refreshPlanCheckpoints"
   | "prefetchSession"
@@ -320,6 +321,8 @@ export function createSessionSlice({
         );
       }
     },
+
+    receiveTranscriptDelivery: (delivery) => runtime.receiveTranscriptDelivery(delivery),
 
     refreshSessionTranscript: (id) => refreshSessionTranscript(
       { get, set, runtime, withoutRecordKey, rememberSessionCompactions }, id,

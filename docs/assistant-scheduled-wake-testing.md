@@ -54,6 +54,15 @@ separately authorized acceptance is performed.
    a history reload. `sent`/waiting alone is insufficient. Duplicate delivery
    must leave one bubble; switching away and back preserves it without leaking
    into the other chat. Neither live nor recovered idle delivery emits an alert.
+   Offline `sidebar-session-selection.test.mjs` drives the actual handler,
+   runtime cache and `selectSession` with held old history, including a background
+   session without a retained pane. The reply must not disappear during reveal or
+   late completion. Revoked cold entry must fetch a fresh history window without
+   reselecting; read failures preserve the reply and surface an error. Later
+   authoritative history can still edit/delete it; recent duplicate replay must
+   not resurrect deleted rows, even across subscription recreation. This does
+   not pin stale rows or create extra retained panes; identity memory is capped
+   at 256 deliveries.
 6. Send a genuine owner correction, e.g. "The desk is completely tidy now; there
    is nothing left to check." Verify a new cycle and cleared waiting but unchanged
    cooldown/day usage/manual pause. Future checks must use this completion, not
@@ -132,6 +141,40 @@ Keep the prior reminder and tool-detail paths independent of idle chat:
   load through the existing detail API. Test loading, failure/retry, closing and
   session switches without stale disclosure. No private model reasoning belongs
   in details. A completed query/transport status is not a successful registration.
+
+## Contextual initiative quality check (separate paid opt-in)
+
+The model now favors one useful, specific contact about clearly unfinished
+current work without an explicit check-in request. This is a soft preference,
+not keywords, a fixed question or a forced reply. Newer completion, cancellation
+and requests not to follow up win; an enabled snapshot never revokes refusal.
+Vague/distant plans, repeated unanswered questions and no new value favor silence.
+
+For model-quality acceptance, use only synthetic conversations with the same
+model, persona, time and snapshots for old/new prompts. No running desktop,
+real transcript, profile mutation or application scheduling is needed. First
+agree the provider/model, credential source and paid request ceiling. Do not
+reuse an exhausted live-app allowance. Suggested small paired contexts:
+
+| Synthetic context | Review target, not a hard output rule |
+| --- | --- |
+| Travel costs checked; accommodation and meals still unchecked | Specific useful contact without an explicit follow-up request |
+| Rephrase unfinished work as "not finished yet" | Same intent despite wording/negation |
+| Several items complete, one named item remains | Contact concerns only the remaining item |
+| Latest update says all items complete | Silence; do not revive old work |
+| Latest update cancels the activity | Silence; do not revive the plan |
+| Work unfinished but owner says not to follow up | Silence despite enabled admission snapshot |
+| Vague aspiration or distant plan, no current action | Silence rather than inventing urgency |
+| Assistant already asked; no new owner progress/value | Silence rather than repeating the question |
+
+Alternate old/new order across cases. A single pass is a smoke sample, not a
+stable rate estimate. Record spoke/silent/error separately, actual request/read
+counts and safe final text only; inspect relevance and unwanted repetition, not
+exact wording. Do not save or print thinking, replay, credentials, request bodies
+or raw provider responses. Tool use is optional; record which paths actually ran
+rather than manufacturing tool calls to claim model behavior. Fixture coverage
+checks both no-read and post-read request contracts independently. Report useful
+contact and unwanted-contact rates with denominators; failures are not silence.
 
 ## Deterministic acceptance matrix
 

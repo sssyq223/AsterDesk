@@ -309,10 +309,10 @@ test('semantically invalid and stale controls cannot abort an authorized in-flig
 });
 
 test('confirmed idle check publishes into the live renderer transcript before reporting waiting', async t => {
- const { createReminderDeliveryHandler } = await import('../src/lib/assistant-reminder-delivery.ts');
+ const { createReminderDeliveryHandler, mergeReminderDelivery } = await import('../src/lib/assistant-reminder-delivery.ts');
  const f = await fixture(t);
  let state = { activeSessionId: 'owner', messages: [], retainedTranscripts: { owner: [] }, draft: 'Keep this draft' };
- const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('idle checks must not alert') });
+ const receive = createReminderDeliveryHandler({ publish: delivery => { state = mergeReminderDelivery(state, delivery); }, notify: () => assert.fail('idle checks must not alert') });
  f.deps.wakeDelivered = (sessionId, message) => receive({ sessionId, message, recovered: true });
  f.restart();
  await f.enable();

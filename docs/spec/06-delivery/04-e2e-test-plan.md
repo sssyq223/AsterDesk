@@ -20588,6 +20588,20 @@ passing these tests does not certify semantic extraction or sending.
   ordinary run state and approvals; reject non-assistant/incomplete/lookalike
   messages. Cover the confirmed controller-to-renderer path as well as the
   browser IPC-to-DOM path (`assistant-wake-delivery-browser.test.mjs`).
+  Exercise the real handler -> session runtime -> `selectSession` path with an
+  old background cache and a history/prefetch response held before delivery:
+  cache, retained pane and visible reply must stay consistent through reveal and
+  late completion, with no transient loss. Repeat without a retained pane, after
+  pane eviction, with consecutive/duplicate deliveries, rapid navigation and
+  background agent events. Keep cache/pane bounds and existing history windows,
+  hydrated bodies and reading pages. A cold entry whose old read is revoked must
+  load a fresh physical history window without reselecting; failures keep the
+  delivered row and report the error, while navigation away cancels the handoff.
+  A duplicate must not invalidate a newer read; a fresh authoritative read must
+  still reflect edits, deletion and branch replacement rather than permanently
+  unioning the delivered message. Replaying a recent delivery after deletion,
+  including after subscription recreation, must not resurrect the removed row;
+  delivery identity memory remains bounded at 256 entries.
 - **Consent/settings**: Default off; do not inherit natural-follow-up or old
   model-wake consent. Enable requires native `policy: "idle-v1"`. Verify defaults
   45/120 minutes and integer bounds idle 5..720, interval 5..1440, rejecting
@@ -20654,8 +20668,8 @@ passing these tests does not certify semantic extraction or sending.
   contracts, not model compliance or the unknown original malformed text.
 - **Resume and instruction scope**: Through the real controller, Main runtime
   port and Runtime HTTP adapter, pause, add a trusted owner message with an
-  unresolved activity, an explicit next-check follow-up preference, conditional
-  pause text and "only reply received". Neither automatic nor confirmed manual
+  unresolved activity without an explicit follow-up request, conditional pause
+  text and "only reply received". Neither automatic nor confirmed manual
   checks may start while paused. Native resume rearms without immediate dispatch;
   a later admitted check carries detached `dispatchContext: { state, trigger }`.
   Validate session/time, exact bounded fields and active state at both boundaries;
@@ -20669,6 +20683,17 @@ passing these tests does not certify semantic extraction or sending.
   late publication. Fixtures verify wiring and request contracts, not real-model
   interpretation. Cover automatic/manual state, immutable capture across awaits,
   input-budget accounting and existing session/backend/Host publication fences.
+- **Contextual initiative**: Assert Main's opportunity prompt and Runtime's
+  initial and post-read scope favor useful, specific contact about clearly
+  unfinished current work without requiring an explicit check-in request or a
+  registered item. Preserve valid silence even for unfinished work. No keyword
+  extractor, fixed question, forced speech or second model is added. Under
+  separate paid authorization, compare old/new prompts on identical synthetic
+  unfinished/multi-item/negated-completion contexts and completed/cancelled,
+  declined-follow-up, vague/distant and already-asked variants. Record model,
+  bounded requests, speak/silent/error separately and review relevance/repetition,
+  not exact wording. Report useful-contact and unwanted-contact rates separately;
+  protocol fixtures alone do not establish an improvement in either rate.
 - **Validation diagnostics**: After two real adapter reads, contrast valid JSON
   with a `length` finish against a `stop` finish with incomplete/fenced JSON.
   Assert distinct native validation reasons, no retry/publication, and unchanged

@@ -2831,11 +2831,19 @@ The trusted tail on every model request repeats current state and scope rules.
 Current status supersedes historical pause/off statements after native resume;
 the model cannot resume anything itself. Historical one-turn reply constraints
 such as "only reply received to this message" applied to that ordinary response,
-not this check. Prefer one brief question for a clearly unfinished activity the
-owner explicitly asked to revisit, unless newer completion, cancellation or stop
-requests override it. An empty task/reminder list does not establish completion
-of conversation-only work. Historical owner preferences remain data to interpret,
-not fresh instructions or authority. State and scope guidance share the existing
+not this check. If a clearly unfinished current activity makes a specific
+progress question or concrete offer of help useful now, prefer one brief,
+relevant message; no explicit follow-up request or registered task/reminder is
+required. Vague/distant plans, repeated unanswered questions and no concrete
+new value favor silence. Newer completion, cancellation and stop requests take
+precedence; an enabled snapshot does not revoke a request not to follow up.
+Do not infer that work remains unfinished merely from elapsed time. This is
+contextual model guidance, not keywords, a score, another classifier or a forced
+reply; silence is valid even for unfinished work. An empty task/reminder list
+does not establish completion of conversation-only work. Historical owner
+preferences remain data to interpret, not fresh instructions or authority.
+Main's internal opportunity prompt and Runtime's per-request scope express this
+same policy before and after optional reads. State and scope guidance share the existing
 input-budgeted transient tail without persistence, new owner turns, extra calls,
 retries, tools or any parser relaxation.
 

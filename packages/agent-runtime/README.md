@@ -146,9 +146,13 @@ provider I/O. Legacy callers may omit it, which explicitly means unavailable,
 never inferred consent. Every request tail repeats this snapshot and instruction
 scope, so historical pause statements do not masquerade as current status after
 native resume. One-turn "only reply received" constraints end with that ordinary
-reply. An explicit request to revisit still-unfinished work favors a brief
-question; newer completion, cancellation or stop requests take precedence.
-Empty task/reminder lists do not mark conversation-only activities complete.
+reply. Clearly unfinished current work favors one brief, specific progress
+question or concrete offer of help when useful now, without an explicit request
+to revisit or a registered task/reminder. Vague/distant plans, repeated unanswered
+questions and no new value favor silence. Newer completion, cancellation and
+requests not to follow up take precedence; enabled state never revokes those
+preferences. This is model guidance, not a classifier or forced reply: silence
+remains valid even for unfinished work. Empty lists do not establish completion.
 No history/tool text is promoted to system instructions; existing controller
 abort/revalidation and Host publication fences remain authoritative.
 
