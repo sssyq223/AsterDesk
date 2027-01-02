@@ -38,6 +38,7 @@ mod project_remove;
 mod project_remove_tests;
 mod request_budget;
 mod session_artifacts_rpc;
+mod session_catalog;
 mod session_configuration;
 mod session_experts_rpc;
 mod session_links;
@@ -2329,9 +2330,7 @@ async fn dispatch_request_inner(
 
         "session.list" => {
             let st = state.lock().await;
-            let sessions = sessions::list_sessions(&st.db)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!({ "sessions": sessions }))
+            session_catalog::list(&st.db).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
         }
         "session.exists" => {
             let id = params

@@ -121,6 +121,10 @@ function cleanSessionMeta(value: unknown): Record<string, SessionMeta> {
       : undefined;
     if (pinned !== undefined) item.pinned = pinned;
     if (archived !== undefined) item.archived = archived;
+    if (archived && raw.autoArchived === true) item.autoArchived = true;
+    if (!archived && typeof raw.autoArchiveExemptThrough === "number" && Number.isSafeInteger(raw.autoArchiveExemptThrough)) {
+      item.autoArchiveExemptThrough = raw.autoArchiveExemptThrough;
+    }
     if (order !== undefined) item.order = order;
     if (manualTitle !== undefined) item.manualTitle = manualTitle;
     if (parent?.sessionId && parent.messageId) {

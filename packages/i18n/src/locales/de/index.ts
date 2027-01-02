@@ -1035,6 +1035,10 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    sessionAutoArchive: "Inaktive Chats automatisch archivieren",
+    sessionAutoArchiveDesc: "Archiviert Chats nach der gewählten Zeit ohne Aktivität. Angeheftete und aktive Chats bleiben sichtbar. Verlauf und Dateien werden nicht gelöscht.",
+    sessionAutoArchiveOff: "Aus",
+    sessionAutoArchiveDays: "Nach {{days}} Tagen",
     voiceFavorite: "Favorite",
     voiceFavorites: "My favorites",
     voiceImport: "Import favorites (JSON)",

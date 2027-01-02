@@ -4,6 +4,8 @@ export type SidebarSort = "recent" | "created" | "oldest" | "name" | "manual";
 export type SidebarSessionMeta = {
   pinned?: boolean;
   archived?: boolean;
+  autoArchived?: true;
+  autoArchiveExemptThrough?: number;
   order?: number;
   manualTitle?: boolean;
   sideAskParent?: SideAskParent;

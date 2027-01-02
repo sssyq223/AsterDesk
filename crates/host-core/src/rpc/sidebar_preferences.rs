@@ -23,6 +23,10 @@ fn valid_metadata(value: &Value, project: bool) -> bool {
         "pinned" | "archived" => value.is_boolean(),
         "collapsed" if project => value.is_boolean(),
         "manualTitle" if !project => value.is_boolean(),
+        "autoArchived" if !project => value.as_bool() == Some(true),
+        "autoArchiveExemptThrough" if !project => value
+            .as_i64()
+            .is_some_and(|n| (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&n)),
         "order" => value.as_u64().is_some_and(|n| n <= 9_007_199_254_740_991),
         "name" if project => value.as_str().is_some_and(|s| s.chars().count() <= 80),
         "sideAskParent" if !project => value.as_object().is_some_and(|parent| {
@@ -253,6 +257,57 @@ mod tests {
         json!({"sessionMeta":{"one":{"pinned":true}},"projectMeta":{"D:/project":{"name":"Project"}},
             "projectSort":"recent","sessionView":{"sort":"recent","archived":false},"openProjectPaths":["D:/project"],
             "recentProjects":[{"path":"D:/project","name":"Project","openedAt":123}]})
+    }
+
+    #[test]
+    fn auto_archive_metadata_round_trips_through_database_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pi.sqlite");
+        let db = Database::open(&file).unwrap();
+        let original = load(&db, legacy()).unwrap();
+        let archived =
+            json!({"archived": true, "autoArchived": true, "order": 3, "manualTitle": true});
+        save(&db, json!({"sessionMeta": {"old": archived}})).unwrap();
+        drop(db);
+        let db = Database::open(&file).unwrap();
+        let saved = load(&db, legacy()).unwrap();
+        assert_eq!(saved["sessionMeta"]["old"], archived);
+        assert_eq!(saved["sessionMeta"]["one"], original["sessionMeta"]["one"]);
+        assert_eq!(saved["projectMeta"], original["projectMeta"]);
+        let restored = json!({"archived": false, "autoArchiveExemptThrough": 1_798_761_600_000_i64, "order": 3, "manualTitle": true});
+        save(&db, json!({"sessionMeta": {"old": restored}})).unwrap();
+        drop(db);
+        let db = Database::open(&file).unwrap();
+        assert_eq!(load(&db, legacy()).unwrap()["sessionMeta"]["old"], restored);
+    }
+
+    #[test]
+    fn auto_archive_metadata_rejects_invalid_types_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+        let original = load(&db, legacy()).unwrap();
+        for meta in [
+            json!({"autoArchived": false}),
+            json!({"autoArchived": "true"}),
+            json!({"autoArchiveExemptThrough": "123"}),
+            json!({"autoArchiveExemptThrough": 1.5}),
+            json!({"autoArchiveExemptThrough": 9_007_199_254_740_992_i64}),
+            json!({"autoArchiveExemptThrough": -9_007_199_254_740_992_i64}),
+        ] {
+            assert!(save(&db, json!({"sessionMeta": {"old": meta}})).is_err());
+            assert_eq!(load(&db, legacy()).unwrap(), original);
+        }
+        assert!(save(
+            &db,
+            json!({"projectMeta": {"project": {"autoArchived": true}}})
+        )
+        .is_err());
+        assert!(save(
+            &db,
+            json!({"projectMeta": {"project": {"autoArchiveExemptThrough": 123}}})
+        )
+        .is_err());
+        assert_eq!(load(&db, legacy()).unwrap(), original);
     }
 
     #[test]

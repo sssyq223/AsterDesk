@@ -20486,3 +20486,11 @@ skipped test are not a pass.
 - Retain Host checks for exact binding/scope/authorization on every file RPC,
   invalid names and the 128-byte limit, 256 files and the shared 10 MiB quota.
   Confirm no physical/workspace file access and no schema migration are added.
+
+### E2E-SESSION-auto-archive
+
+- **Preconditions**: A local fixture profile with sessions at controlled timestamps, including empty, pinned, active, running, permission-pending, question-pending, queued, planned, already archived, and ordinary idle sessions.
+- **Steps**: Leave the setting absent/off and verify no automatic archive. Select 7, 14, and 30 days in Settings and verify only eligible sessions older than the cutoff are archived. Keep a turn running and change the sidebar while a scan is pending; the fresh running snapshot must win. Restore an automatically archived session, rescan before new activity, then add new activity and let it become eligible again. Restart with persisted sidebar metadata and verify `autoArchived` and the restore exemption survive.
+- **Expected**: Automatic archive is non-destructive, excludes protected sessions, is disabled by default, persists through the Host-owned sidebar preference boundary, and does not immediately re-archive a restored session.
+- **Automation**: `apps/desktop/test/session-auto-archive.test.mjs`, `session-auto-archive-selection.test.mjs`, `settings-session-auto-archive.test.mjs`, and Host sidebar preference database round-trip tests.
+- **Scope**: Offline renderer/state and Host persistence fixtures; no real provider, user profile, workspace deletion, or compression is used.

@@ -44,6 +44,8 @@ export type AppSettings = {
   /** Optional real-time voice configuration; absent means disabled. */
   liveVoice?: LiveVoiceSettings;
   defaultMode: Mode;
+  /** Idle session auto-archive; absent, null or unsupported values mean off. */
+  sessionAutoArchiveDays?: 7 | 14 | 30 | null;
   /** @deprecated Retained for saved-data compatibility; execution uses one workflow. */
   behaviorMode?: AgentBehaviorMode;
   /** Built-in Task delegation. Absent means true; applies to the next new execution turn, not steering. */
