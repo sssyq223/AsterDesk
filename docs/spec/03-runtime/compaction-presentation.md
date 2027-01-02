@@ -85,10 +85,23 @@ or invalid start timestamps retain the untimed running label; future starts clam
 
 Only successful background summary generation for the current non-aborted job
 changes progress to `prepared`. Runtime persists the same identity/anchor/attempt
-and publishes it via `status.compactionProgress`. The row says the summary is ready
-and waiting to apply, without an elapsed clock or running animation. This does not
-install a checkpoint, advance generation, emit `compaction_end`, or expose summary
-content. Installation at a safe request boundary emits the normal receipt.
+and publishes it via `status.compactionProgress`. Live prepared status additionally
+carries optional `preview: { summary }` for a read-only viewer. Once available, the
+row uses the completed automatic label (Chinese: "上下文已自动压缩") and opens that
+exact summary on click, without a clock or running animation. Its phase remains
+prepared/pending for folding. This does not install a checkpoint, advance generation,
+change the context ledger, emit successful `compaction_end`, or add content to a
+model request. Installation at the existing safe boundary emits the normal receipt
+and replaces the preview in an open reader without remounting the anchored row.
+
+The preview is memory-only: progress writes explicitly omit it, restoration and
+terminal/retry transitions invalidate it, and no restart can apply it as a draft.
+Durable prepared echoes without a preview preserve same-attempt live enrichment;
+terminal attempts and installed receipts win over late previews. Session re-entry
+can recover it from live status, not from the durable pending slot. A prepared slot
+without live preview retains the untimed waiting label and disabled viewer.
+Automatic/manual initiation and running labels, duration formatting and folding
+rules remain unchanged.
 Conversational settlement must not hide ongoing work or infer preparation success.
 Renderer merges monotonic progress independently of stale turn/status gates without
 reviving activity, changing turn identity or overwriting the context ledger. A late
@@ -116,7 +129,8 @@ distinct render identity. Manual admission and progress do not restart this
 clock; the manual indicator stays after the answer/error card. Successful manual checkpoints store `details.manual: true`. Their receipt uses
 the completed coverage boundary even when a retry adopted an older slot, stays
 outside the process after the answer or error card, and retains its manual label
-on reload. Manual admission suppresses previous-turn file counts in the composer.
+on reload. Its Chinese completed label is "上下文已手动压缩"; initiation and
+running text are unchanged. Manual admission suppresses previous-turn file counts in the composer.
 Automatic and unmarked legacy terminal checkpoints join the next user-triggered assistant process even when a separate
 error card sits between the two turns. The previous failed duration remains
 visible after that continuation starts.

@@ -14,6 +14,10 @@
       "types": "./dist/sidecar.d.ts",
       "import": "./dist/sidecar.js"
     },
+    "./plugin-run-sidecar": {
+      "types": "./dist/plugin-run-sidecar.d.ts",
+      "import": "./dist/plugin-run-sidecar.js"
+    },
     "./proxy-tunnel": {
       "types": "./dist/socks5.d.ts",
       "import": "./dist/socks5.js"

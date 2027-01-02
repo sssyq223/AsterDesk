@@ -494,6 +494,17 @@ pub fn apply_edit(
         ));
     }
     let expected = tag.to_uppercase();
+    if crate::plugin_agent::files::current().is_some()
+        && session_id
+            .zip(store)
+            .and_then(|(session, store)| store.lookup_tag(session, canonical_path, &expected))
+            .is_none()
+    {
+        return Err(ToolError::new(
+            "EDIT_TAG_UNKNOWN",
+            "This run has not observed this file tag; Read the file before editing",
+        ));
+    }
     let mut parsed = parse_ops(ops_src)?;
     if let (Some(header_path), Some(header_tag)) = (&parsed.header_path, &parsed.header_tag) {
         if header_path != display_path || header_tag != &expected {

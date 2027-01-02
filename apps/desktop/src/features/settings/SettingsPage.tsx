@@ -72,6 +72,7 @@ import {
   SettingsRow,
 } from "./primitives";
 import { PromptEnhancementCard } from "./prompt-enhancement-card";
+import { SessionAutoArchiveSelect } from "./session-auto-archive-select";
 import { LiveVoiceSettings } from "./voice/LiveVoiceSettings";
 
 type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
@@ -508,6 +509,15 @@ export function SettingsPage() {
                   settings={settings}
                   saveSettings={saveSettings}
                 />
+              </SettingsCard>
+
+              <SettingsCard title={t("nav.sessions")}>
+                <SettingsRow
+                  title={t("settings.sessionAutoArchive")}
+                  description={t("settings.sessionAutoArchiveDesc")}
+                >
+                  <SessionAutoArchiveSelect settings={settings} saveSettings={saveSettings} />
+                </SettingsRow>
               </SettingsCard>
 
               <PromptEnhancementCard

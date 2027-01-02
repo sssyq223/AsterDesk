@@ -114,6 +114,7 @@ export function createCatalogSlice({
       settings,
       onboarding,
     }));
+    if (get().ready) get().scanSessionAutoArchive({ runningSessionIds: sessions.runningSessionIds });
   };
 
   const drainRemovals = async () => {

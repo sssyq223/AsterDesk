@@ -14,7 +14,9 @@
    上下文移除、卸载、崩溃与主窗口销毁清理资源。
 3. 通过 `view.captureRegion` 截已知色块，验证缩放后 CSS 尺寸及像素。
    拒绝非法/超限矩形、子 frame、widget、旧入口、隐藏、上下文变化、撤权和超额并发，
-   包括 capture await 期间变化，不泄漏父窗口像素。
+   包括 capture await 期间变化，不泄漏父窗口像素。原生截图卡住 15 秒后拒绝回复，
+   但名额保持至原生结束或 sender 销毁。销毁两个卡住的所有者后新截图可用；
+   迟到结果不泄漏像素，也不重复归还名额。
 4. 面板和 child API 调用 `themes.preview`，覆盖 scoped CSS、变量及包内光栅资源，
    渲染、查询组件、hitTest、dispose；输出 PNG，不加载应用 preload、真实 DOM 或远端请求。
    拒绝越根和非光栅资源，覆盖队列/期限/卸载与迟到结果。

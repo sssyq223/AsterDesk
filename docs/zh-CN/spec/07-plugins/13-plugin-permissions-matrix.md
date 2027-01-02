@@ -72,6 +72,9 @@ without navigation or reload. None grants additional filesystem access.
 | `session.delete.own` | 高 | `pi.session.delete` | 安装时确认 | 只能回收或清除本插件导入的会话；有频率限制 |
 | `usage.read` | 中等 | `pi.usage.listTurns` | 安装时确认 | 已完成 turn 事实行的只读列举（每回合 token 计数与标识符，keyset 分页）；不含消息正文，无写路径 |
 | `agent.complete` | 高 | `pi.agent.complete` | 安装时确认 | 宿主代发一次性补全；消耗用户额度；`includeSessionContext` 还需要 `session.read` |
+| `agent.run` | 高 | `pi.agent.run` | 明确同意 | 显式上下文独立多轮模型调用，不继承当前聊天 |
+| `agent.run.project` | 高 | 原生 Read/Glob/Grep | 明确同意 | 仅捕获的本地工作区或更小目录 |
+| `agent.run.project.write` | 高 | 原生 Write/Edit | 明确同意 | 还需 run/project 授权；只读输入仍拒绝写入 |
 | `speech.adapter.register` | 高 | `pi.speech.registerAdapter` / `unregisterAdapter` | 安装时确认 | 注册语音协议。handle 留在插件进程；HTTP 计划由宿主用绑定密钥代发且必须同 origin |
 
 ## 2A. 权限是开关，manifest 承载范围
@@ -183,6 +186,9 @@ Agent，在 Plan 中不可见。主机返回 `PLUGIN_DISABLED_IN_PLAN`
 | `session.delete.own` | Trash or purge sessions imported by this plugin | 将此插件导入的会话移入回收站或清除 |
 | `usage.read` | Read usage statistics | 读取用量统计 |
 | `agent.complete` | Run a one-shot completion with your models | 用你的模型发起一次补全 |
+| `agent.run` | Run an independent agent with your models | 用你的模型运行独立 Agent |
+| `agent.run.project` | Let agent runs read project files | 允许独立 Agent 读取项目文件 |
+| `agent.run.project.write` | Let agent runs edit project files | 允许独立 Agent 修改项目文件 |
 | `speech.adapter.register` | Register a speech adapter | 注册语音适配器 |
 | `audio.capture.background` | Use the microphone in the background | 后台使用麦克风 |
 | `audio.playback.background` | Play audio in the background | 后台播放声音 |

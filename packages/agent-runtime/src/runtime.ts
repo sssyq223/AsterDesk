@@ -1851,8 +1851,8 @@ export class DesktopAgentRuntime {
     started: (snapshot) => this.emit({ type: "compaction_start", reason: "threshold", background: true,
       progress: this.compactionPresentation.begin(snapshot.throughMessageId),
       diagnostics: this.compactionDiagnosticSnapshot(snapshot.entries) }),
-    prepared: () => {
-      if (this.compactionPresentation.prepared()) this.emitContextStatus();
+    prepared: (checkpoint) => {
+      if (this.compactionPresentation.prepared({ summary: checkpoint.summary })) this.emitContextStatus();
     },
     foregroundStarted: (reason) => {
       const boundary = this.fullEntries.at(-1)?.id;

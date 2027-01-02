@@ -129,6 +129,8 @@ export type ProviderResponseSnapshot = {
 };
 
 export type ProviderRetryController = {
+  /** Explicit caller budgets must never be removed by opaque-request repair. */
+  preserveOutputLimit?: boolean;
   /** Session-owned execution ids, shared with delegates and retained across compaction. */
   toolCallIdentity?: ToolCallIdentity;
   /** Claim one retry in the shared logical-turn budget. */
@@ -465,7 +467,7 @@ export function createProviderRetryStream(
             classifyProviderError(errorMessage, controller.status?.()),
             controller.failure?.(),
           );
-          if (!limitRepairTried && isOpaqueBadRequest(error)) {
+          if (!controller.preserveOutputLimit && !limitRepairTried && isOpaqueBadRequest(error)) {
             opaqueLimitRejection = error;
             break;
           }

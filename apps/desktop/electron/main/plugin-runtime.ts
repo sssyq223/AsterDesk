@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createThemeCallDeadline } from "./plugin-theme-call-deadline";
 import { runtimeThemes } from "./plugin-runtime-themes";
 import { previewAssetResolver } from "./plugin-theme-preview-assets";
+import { PluginRuns, type PluginRunExecute } from "./plugin-runs";
+import { invokePluginRun } from "./plugin-run-gateway";
 import { expertProcesses } from "./runtime/expert-supervisor";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./services/composer-suggestion";
 import {
@@ -501,6 +503,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
     stripToolName?: string;
     signal?: AbortSignal;
   }) => Promise<PluginCompleteResult>;
+  run?: PluginRunExecute;
   /**
    * `pi.composer.suggest`: hand one line to the shell that owns the composer.
    * The runtime already checked the permission and shaped the text; the shell
@@ -647,6 +650,7 @@ const HOST_API_ALLOWLIST = new Set([
   "session.truncateFrom",
   "usage.listTurns",
   "agent.complete",
+  "agent.run",
   "keyboard.registerGlobalShortcut",
   "keyboard.unregisterGlobalShortcut",
   "keyboard.listGlobalShortcuts",
@@ -1412,6 +1416,10 @@ export class PluginRuntime {
   private busRate = new Map<string, { windowStart: number; count: number }>();
   private readonly toolInvocations = new PluginToolInvocations();
   private readonly parentCalls = new AsyncLocalStorage<{ loaded: LoadedPlugin; deadline: PendingCall["deadline"] } | undefined>();
+  private readonly runs = new PluginRuns((input, context) => {
+    if (!this.services.run) throw apiError("UNSUPPORTED", "agent.run is unavailable");
+    return this.services.run(input, context);
+  });
   private readonly userGestures = new PluginUserGestures();
   private readonly sessionHistory = new PluginSessionHistoryAccess();
   private readonly projectRoots = new WeakMap<LoadedPlugin, PluginProjectRoots>();
@@ -2155,6 +2163,7 @@ export class PluginRuntime {
       this.services.releaseThemeOwner?.(pluginId);
       this.services.releaseThemePreview?.(pluginId);
       this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
+      this.runs.cancelOwner(loaded);
       this.userGestures.revoke(loaded);
       // An explicit stop ends supervision; a supervisor-driven reload keeps it.
       if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
@@ -2380,6 +2389,7 @@ export class PluginRuntime {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
     if (channel === "fs.projectRoot") throw apiError("PERMISSION_DENIED", "Project roots are plugin-process-only");
+    if (channel === "agent.run") throw apiError("PERMISSION_DENIED", "Agent runs are plugin-process-only");
     if (artifactChannels.includes(channel) || channel === "session.getActive") {
       return invokeArtifact(this, this.services, loaded, channel, payload, () => this.toolInvocations.current(loaded),
         context ?? {}, snapshot => this.sessionFollower.noteRead(loaded, snapshot));
@@ -3238,6 +3248,14 @@ export class PluginRuntime {
       case "agent.complete": {
         return this.runAgentComplete(loaded, (args[0] ?? {}) as PluginCompleteInput);
       }
+      case "agent.run":
+        return invokePluginRun(this.runs, loaded, args[0], {
+          current: () => this.loaded.get(pluginId) === loaded,
+          revision: () => scopeVersion(loaded),
+          workspace: () => this.services.getWorkspacePath(),
+          active: () => this.services.isPluginActiveInProject?.(pluginId) === true,
+          emit: event => loaded.child?.postMessage({ t: "event", event: "agent:run", callbackId: typeof args[1] === "string" && args[1].length <= 128 ? args[1] : undefined, args: [event] }),
+        });
       default: {
         if (!HOST_API_ALLOWLIST.has(api)) {
           this.services.audit?.({
@@ -3261,6 +3279,7 @@ export class PluginRuntime {
 
   private handleChildExit(loaded: LoadedPlugin, code: number): void {
     this.toolInvocations.cancelOwner(loaded, "Plugin host process exited");
+    this.runs.cancelOwner(loaded);
     this.userGestures.revoke(loaded);
     if (loaded.disposing) return;
     if (this.loaded.get(loaded.manifest.id) !== loaded) return;

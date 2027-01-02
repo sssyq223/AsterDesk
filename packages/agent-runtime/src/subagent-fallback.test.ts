@@ -13,9 +13,9 @@ type Request = { tools?: unknown[]; model: string; messages: Array<{ role: strin
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function answer(res: ServerResponse, model: string, tool = false) {
+function answer(res: ServerResponse, model: string, tool = false, args = "{}") {
   const delta = tool
-    ? { role: "assistant", tool_calls: [{ index: 0, id: "once", type: "function", function: { name: "Edit", arguments: "{}" } }] }
+    ? { role: "assistant", tool_calls: [{ index: 0, id: "once", type: "function", function: { name: "Edit", arguments: args } }] }
     : { role: "assistant", content: "Completed with retained work." };
   const base = { id: "fixture", object: "chat.completion.chunk", created: 1, model };
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -25,6 +25,7 @@ function answer(res: ServerResponse, model: string, tool = false) {
 }
 
 async function fixture(options: {
+  respond?: (res: ServerResponse, request: Request, index: number) => void;
   fail?: string[];
   failureStatus?: Record<string, number>;
   editFirst?: boolean;
@@ -40,6 +41,7 @@ async function fixture(options: {
     requests.push(request);
     headers.push(req.headers.authorization);
     options.onRequest?.(request);
+    if (options.respond) return options.respond(res, request, requests.length);
     const status = options.failureStatus?.[request.model]
       ?? ((options.fail ?? ["primary"]).includes(request.model) ? 404 : undefined);
     if (options.editFirst && requests.length === 1) {
@@ -81,6 +83,98 @@ async function fixture(options: {
 }
 
 describe("subagent model fallback over real transport", () => {
+  it("distinguishes an opaque failure on resume without replaying it or exposing raw data", async () => {
+    const f = await fixture({ respond(res) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const response = { status: "failed", error: { code: "unknown", message: "private fixture detail" } };
+      res.end("data: " + JSON.stringify({ type: "response.failed", response }) + "\n\n");
+    } });
+    const result = await f.run({ provider: { ...f.provider("primary"), apiStyle: "responses" },
+      initialMessages: [{ role: "user", content: "Earlier task", timestamp: 1 }] });
+    expect(result.error?.code).toBe("SUBAGENT_RESUME_RESPONSE_FAILED");
+    expect(result.report).not.toContain("private fixture detail");
+    expect(f.requests).toHaveLength(1);
+  });
+
+  it("retries a resumed Responses request missing its terminal event", async () => {
+    const f = await fixture({ respond(res, _request, index) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (event: object) => res.write('data: ' + JSON.stringify(event) + '\n\n');
+      send({ type: "response.created", response: { id: "resp_fixture" } });
+      if (index > 1) {
+        const item = { type: "message", id: "msg_fixture", role: "assistant", content: [{ type: "output_text", text: "Done" }] };
+        send({ type: "response.output_item.added", item: { ...item, content: [] }, output_index: 0 });
+        send({ type: "response.output_item.done", item, output_index: 0 });
+        send({ type: "response.completed", response: { status: "completed", output: [item] } });
+      }
+      res.end();
+    } });
+    const result = await f.run({ provider: { ...f.provider("primary"), apiStyle: "responses" },
+      initialMessages: [{ role: "user", content: "Earlier task", timestamp: 1 }] });
+    expect(result).toMatchObject({ status: "completed", report: "Done" });
+    expect(f.requests.map(r => r.model)).toEqual(["primary", "primary"]);
+    expect(JSON.stringify(f.requests[1])).toContain("Earlier task");
+  });
+
+  it.each([false, true])("recovers broken SSE JSON on resume (partial call: %s)", async partial => {
+    const f = await fixture({ respond(res, request, index) {
+      if (index > 1) return answer(res, request.model);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const delta = { tool_calls: [{ index: 0, id: "broken", type: "function", function: { name: "Edit", arguments: "{" } }] };
+      if (partial) res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) + '\n\n');
+      res.end('data: {"choices":\n\n');
+    } });
+    const result = await f.run({ initialMessages: [{ role: "user", content: "Earlier task", timestamp: 1 }] });
+    expect(result).toMatchObject({ status: "completed", report: "Completed with retained work." });
+    expect(f.requests.map(r => r.model)).toEqual(["primary", "primary"]);
+    expect(f.requests[1].messages).toEqual(f.requests[0].messages);
+    expect(f.edits()).toBe(0);
+  });
+
+  it.each([false, true])("bounds malformed-only recovery without repeating edits (persistent: %s)", async persistent => {
+    const f = await fixture({ respond(res, request, index) {
+      if (index === 1) return answer(res, request.model, true);
+      if (index === 6) return answer(res, request.model);
+      if (persistent || index === 2) return answer(res, request.model, true, "{");
+      answer(res, request.model);
+    } });
+    const result = await f.run();
+    expect(result).toMatchObject(persistent
+      ? { status: "failed", reportKind: "partial", error: { code: "SUBAGENT_MALFORMED_TOOL_CALL" } }
+      : { status: "completed", report: "Completed with retained work." });
+    expect(f.requests).toHaveLength(persistent ? 6 : 3);
+    if (persistent) {
+      expect(f.requests[5].tools ?? []).toEqual([]);
+      expect(JSON.stringify(f.requests[5].messages.at(-1))).toContain("parent");
+      expect(result.report).toContain("Completed with retained work.");
+    }
+    expect(JSON.stringify(f.requests[2].messages)).toContain("Saved exactly once");
+    expect(f.edits()).toBe(1);
+  });
+
+  it("hands a partial report to the parent after three stream retries", async () => {
+    const f = await fixture({ respond(res, request, index) {
+      if (index === 5) return answer(res, request.model);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end('data: {"choices":\n\n');
+    } });
+    const result = await f.run();
+    expect(f.requests).toHaveLength(5);
+    expect(f.requests[4].tools ?? []).toEqual([]);
+    expect(result).toMatchObject({ status: "failed", reportKind: "partial", error: { code: "STREAM_FAILED" } });
+    expect(result.report).toContain("Completed with retained work.");
+  }, 20_000);
+
+  it("does not execute a tool or loop if the report-only turn requests a mutation", async () => {
+    const f = await fixture({ respond(res, request, index) {
+      answer(res, request.model, true, index < 5 ? "{" : "{}");
+    } });
+    const result = await f.run();
+    expect(f.requests).toHaveLength(5);
+    expect(f.edits()).toBe(0);
+    expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_MALFORMED_TOOL_CALL" } });
+  });
+
   const chain = ["primary", "secondary", "third", "fourth", "unused"];
 
   it("isolates each prepared turn from the child tool registry", async () => {

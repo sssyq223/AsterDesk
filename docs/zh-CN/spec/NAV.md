@@ -80,6 +80,7 @@
 - [07-remote-control-rollout.md](/zh-CN/spec/06-delivery/07-remote-control-rollout)
 - [项目根目录验收](/zh-CN/spec/06-delivery/e2e/plugin-project-roots)
 - [编辑界面验收](/zh-CN/spec/06-delivery/e2e/plugin-editing-surfaces)
+- [独立 Agent 运行验收](/zh-CN/spec/06-delivery/e2e/plugin-agent-runs)
 
 ## 7. 插件
 - [README.md](/zh-CN/spec/07-plugins/README)
@@ -104,6 +105,7 @@
 - [18-slipwing-native.md](/zh-CN/spec/07-plugins/18-slipwing-native)
 - [19-session-experts.md](/zh-CN/spec/07-plugins/19-session-experts)
 - [20-context-strategies.md](/zh-CN/spec/07-plugins/20-context-strategies)
+- [插件独立 Agent 运行](/zh-CN/spec/07-plugins/plugin-agent-runs)
 - [项目根目录授权](/zh-CN/spec/07-plugins/plugin-project-roots)
 - [编辑界面](/zh-CN/spec/07-plugins/plugin-editing-surfaces)
 

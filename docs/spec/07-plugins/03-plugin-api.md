@@ -1086,6 +1086,14 @@ messages do not trigger another callback.
 The renderer may read the separate sidebar collaboration projection, but a
 plugin panel cannot invoke the mutation operations outside this gateway.
 
+### agent.run (optional; requires `agent.run`)
+
+Process-only independent multi-turn runs with explicit messages, optional native
+file tools, background status/events and stop/pause/resume/send controls. See the
+[staged run contract](plugin-agent-runs.md) for SDK types, separate project
+read/write grants, strict bounds and deferred features. No current chat, shell,
+Plan/Goal or extensions are inherited; unsupported inputs are rejected.
+
 ### agent.complete (requires `agent.complete`)
 ```ts
 pi.agent.complete(input: {

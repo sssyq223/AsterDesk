@@ -2,6 +2,16 @@
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/06-host-rpc-protocol) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
+## 临时插件 Agent 文件租约
+
+仅 Main 可调用 `pluginAgent.begin({pluginId, runId, root?, paths?, readOnly, tools,
+timeoutMs})`，返回 `{leaseId, tools}` 原生工具定义。
+`pluginAgent.check({leaseId})` 复核实时权限/工作区；
+`pluginAgent.execute({leaseId, toolCallId, toolName, args})` 执行一次受限原生文件请求；
+`pluginAgent.end({leaseId})` 幂等撤销，check/end 返回 `{ok: true}`。拒绝未知字段。
+普通会话侧车的 Host 白名单不包含这些方法。Main 绑定加载实例，不信任插件自报身份、
+租约或工作区；不创建持久会话/数据库行。参见[独立运行](../07-plugins/plugin-agent-runs.md)。
+
 ## 受信任上下文策略缓存
 
 绑定本地会话的 sidecar 代理 `contextStrategy.open`、`.begin`、`.cancel`、

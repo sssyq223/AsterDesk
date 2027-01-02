@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
+import { EventEmitter } from "node:events";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { capturePanelRegion } = await import("../electron/main/plugin-panel-capture.ts");
@@ -14,12 +15,12 @@ function fixture() {
     isEmpty: () => false, getSize: () => ({ width: 20, height: 10 }),
     resize(size) { calls.push({ resize: size }); return this; }, toPNG: () => Buffer.from("fixture-png"),
   };
-  const sender = {
+  const sender = Object.assign(new EventEmitter(), {
     mainFrame: frame, isDestroyed: () => state.destroyed, isLoadingMainFrame: () => state.loading,
     navigationHistory: { getEntryAtIndex: () => ({ url: "file:///plugin/editor.html" }) },
     getZoomFactor: () => state.zoom,
     async capturePage(...args) { calls.push(args); return image; },
-  };
+  });
   const event = { sender, senderFrame: frame };
   const surface = () => state.visible ? { width: state.width, height: state.height } : null;
   return { state, calls, frame, image, sender, event, capture: (rect, now = 1000) => capturePanelRegion(event, rect, surface, () => state.authorized, now) };
@@ -113,4 +114,59 @@ test("empty pixels are rejected and resized output retains requested dimensions"
   await assert.rejects(f.capture(rect, 1250), /capture unavailable/);
   f.image.isEmpty = () => false; f.image.toPNG = () => Buffer.alloc(0);
   await assert.rejects(f.capture(rect, 1500), /capture unavailable/);
+});
+
+
+test("destroyed owners release hung native captures without accepting late pixels", async () => {
+  const a = fixture(), b = fixture(), c = fixture();
+  let finishA, failB;
+  a.sender.capturePage = () => new Promise(resolve => { finishA = resolve; });
+  b.sender.capturePage = () => new Promise((_resolve, reject) => { failB = reject; });
+  const pa = assert.rejects(a.capture(rect), /capture sender destroyed/);
+  const pb = assert.rejects(b.capture(rect), /capture sender destroyed/);
+  a.state.destroyed = true; a.sender.emit("destroyed");
+  b.state.destroyed = true; b.sender.emit("destroyed");
+  await c.capture(rect);
+  await Promise.all([pa, pb]);
+  assert.equal(a.sender.listenerCount("destroyed"), 0);
+  assert.equal(b.sender.listenerCount("destroyed"), 0);
+  finishA(a.image); failB(new Error("late capture failure"));
+  await Promise.resolve();
+  const d = fixture(), e = fixture(), f = fixture();
+  let finishD, finishE;
+  d.sender.capturePage = () => new Promise(resolve => { finishD = resolve; });
+  e.sender.capturePage = () => new Promise(resolve => { finishE = resolve; });
+  const pd = d.capture(rect), pe = e.capture(rect);
+  await assert.rejects(f.capture(rect), /capture rate limited/);
+  finishD(d.image); finishE(e.image);
+  await Promise.all([pd, pe]);
+});
+
+test("capture deadline rejects but retains native permits until settlement or destruction", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const a = fixture(), b = fixture(), c = fixture();
+  let finishA;
+  a.sender.capturePage = () => new Promise(resolve => { finishA = resolve; });
+  b.sender.capturePage = () => new Promise(() => {});
+  const pa = assert.rejects(a.capture(rect), /capture timed out/);
+  const pb = assert.rejects(b.capture(rect), /capture timed out/);
+  t.mock.timers.tick(15000);
+  await Promise.all([pa, pb]);
+  await assert.rejects(c.capture(rect), /capture rate limited/);
+  finishA(a.image);
+  await Promise.resolve();
+  b.state.destroyed = true; b.sender.emit("destroyed");
+  await c.capture(rect);
+  assert.equal(a.sender.listenerCount("destroyed"), 0);
+  assert.equal(b.sender.listenerCount("destroyed"), 0);
+  assert.equal(c.sender.listenerCount("destroyed"), 0);
+});
+
+test("synchronous native failure cleans up the owner listener and permit", async () => {
+  const f = fixture();
+  f.sender.capturePage = () => { throw new Error("native failure"); };
+  await assert.rejects(f.capture(rect), /native failure/);
+  assert.equal(f.sender.listenerCount("destroyed"), 0);
+  const a = fixture(), b = fixture();
+  await Promise.all([a.capture(rect), b.capture(rect)]);
 });

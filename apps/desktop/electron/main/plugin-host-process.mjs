@@ -54,6 +54,7 @@ const invocationContext = new AsyncLocalStorage();
 const userGestureContext = new AsyncLocalStorage();
 const parentCallContext = new AsyncLocalStorage();
 let nextCallId = 1;
+const runListeners = new Map();
 
 /** Proxy a host API call to the broker and await its verdict. */
 function call(api, args = []) {
@@ -345,6 +346,19 @@ function buildApi() {
         await call("agent.unregisterTool", [name]);
       },
       complete: (input) => call("agent.complete", [input ?? {}]),
+      run: async (input) => {
+        const { onEvent, ...serializable } = input ?? {};
+        const callbackId = `run${nextCallId++}`;
+        if (typeof onEvent === "function") runListeners.set(callbackId, onEvent);
+        try {
+          const result = await call("agent.run", [serializable, callbackId]);
+          if (!serializable.background || result?.state === "finished") runListeners.delete(callbackId);
+          return result;
+        } catch (error) {
+          runListeners.delete(callbackId);
+          throw error;
+        }
+      },
     },
     models: {
       list: () => call("models.list"),
@@ -511,6 +525,13 @@ function buildApi() {
 /** Dispatch one parent push frame; a throwing handler must not kill the plugin. */
 function handleHostEvent(message) {
   const event = String(message.event ?? "");
+  if (event === "agent:run") {
+    const listener = runListeners.get(message.callbackId);
+    const payload = message.args?.[0];
+    if (payload?.type === "state" && payload.state === "finished") runListeners.delete(message.callbackId);
+    if (listener) { try { listener(payload); } catch { /* Observers cannot interrupt a run. */ } }
+    return;
+  }
   if (event === "bus.message") {
     const handler = busHandlers.get(String(message.subscriptionId ?? ""));
     if (handler) {
@@ -752,6 +773,7 @@ async function handleParentCall(method, payload, invocationId, callId) {
       services.clear();
       busHandlers.clear();
       eventListeners.clear();
+      runListeners.clear();
       return { ok: true };
     }
     default: {

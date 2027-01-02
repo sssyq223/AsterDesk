@@ -157,7 +157,7 @@ export function registerSessionIpc({
   handle(IPC.invoke.sessionList, async () => {
     if (!host) throw new Error("host unavailable");
     const [result, native, { providers, defaults }] = await Promise.all([
-      host.call<{ sessions: RuntimeSession[] }>("session.list"),
+      host.call<{ sessions: RuntimeSession[]; runningSessionIds?: string[] }>("session.list"),
       sidecar
         ? sidecar.call<{ sessions: RuntimeSession[] }>("native.session.list").catch(() => ({ sessions: [] }))
         : Promise.resolve({ sessions: [] }),

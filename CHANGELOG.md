@@ -8,6 +8,17 @@
   isolated synthetic previews and a 15-second Keep/Revert trial; only Keep
   saves the preference. Existing theme IDs, variables and assets are preserved.
 
+- Process plugins gain optional isolated `agent.run` tasks with explicit context,
+  bounded native file tools, background events/status and stop/pause/resume/send.
+  Separate explicit model/project/write grants protect the captured workspace;
+  ordinary chats, completion, experts and default compaction are unchanged.
+  Persistent sessions, shell, extensions, MCP/plugin tools and delegation remain
+  unsupported rather than silently inherited.
+
+- Add optional automatic archival of idle chats after 7, 14, or 30 days, disabled
+  by default. Active and pinned chats remain visible, restored chats are not
+  immediately archived again, and chat history and workspace files are preserved.
+
 - Process plugins gain `fs.projectRoot` for independent, memory-only local
   project directory identities. Both read/write grants and `userSelected`
   policies are required; workspace switches revoke workspace grants, reload
@@ -24,8 +35,10 @@
   dispatch. Strategy state and history access remain Host-owned and scoped.
 
 - Background compaction stays visible when its answer finishes or the process is
-  folded. Once its summary is ready, an explicit waiting-to-apply state stops the
-  elapsed clock. Installed receipts stay at their original position between tool
+  folded. Once its summary is ready, the completed automatic label opens a read-only
+  preview immediately and stops the elapsed clock; actual application still waits
+  for the safe request boundary. Manual completion uses explicit completed wording,
+  while all initiation/running text is unchanged. Installed receipts stay at their original position between tool
   groups while the conversation continues, then return to folded process history
   when the turn ends. Late progress cannot revive settled turns or overwrite
   newer-turn activity.

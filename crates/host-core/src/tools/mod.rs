@@ -16,7 +16,8 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, watch};
 
-use crate::workspace::{resolve_tool_path_with_external, simple_canonicalize, ToolRoot};
+use crate::plugin_agent::files::resolve_tool_path_with_external;
+use crate::workspace::{simple_canonicalize, ToolRoot};
 
 mod bash_launch;
 mod grep_rg;
@@ -1378,11 +1379,13 @@ fn tool_write(
     if ignore_rules::is_sensitive_path(&resolved) {
         return Err(ignore_rules::denied_error(path));
     }
+    crate::plugin_agent::files::check(&resolved)?;
     let change_before = crate::review::read_change_before(&resolved);
     if let Some(parent) = resolved.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| ("TOOL_FAILED".into(), format!("mkdir failed: {e}")))?;
     }
+    crate::plugin_agent::files::check(&resolved)?;
     std::fs::write(&resolved, &content)
         .map_err(|e| ("TOOL_FAILED".into(), format!("write failed: {e}")))?;
     let landed = std::fs::read(&resolved)
@@ -1445,6 +1448,7 @@ fn tool_edit(
         hashline.map(|c| c.store),
     )?;
 
+    crate::plugin_agent::files::check(&resolved)?;
     if success.delete_file {
         std::fs::remove_file(&resolved)
             .map_err(|e| hashline::ToolError::new("TOOL_FAILED", format!("delete failed: {e}")))?;
@@ -1480,6 +1484,8 @@ fn tool_edit(
                 hashline::ToolError::new("TOOL_FAILED", format!("mkdir failed: {e}"))
             })?;
         }
+        crate::plugin_agent::files::check(&resolved)?;
+        crate::plugin_agent::files::check(&dest_resolved)?;
         std::fs::write(&dest_resolved, &bytes)
             .map_err(|e| hashline::ToolError::new("TOOL_FAILED", format!("write failed: {e}")))?;
         std::fs::remove_file(&resolved)
@@ -1514,6 +1520,7 @@ fn tool_edit(
         }));
     }
 
+    crate::plugin_agent::files::check(&resolved)?;
     std::fs::write(&resolved, &bytes)
         .map_err(|e| hashline::ToolError::new("TOOL_FAILED", format!("write failed: {e}")))?;
     hashline::record_write(hashline, &canonical, &file, &success.tag);

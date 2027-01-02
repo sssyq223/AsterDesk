@@ -29,6 +29,7 @@ mod context_strategy_scans;
 pub(crate) use context_strategy_leases::{LeaseIdentity, OperationIdentity};
 
 pub struct AppState {
+    pub(crate) plugin_agent: crate::plugin_agent::Leases,
     pub(crate) context_strategy_leases: context_strategy_leases::ContextStrategyLeases,
     pub(crate) context_strategy_scans: context_strategy_scans::ContextStrategyScans,
     pub data_dir: std::path::PathBuf,
@@ -128,6 +129,7 @@ impl AppState {
         let user_skills = UserSkillRegistry::new(data_dir);
         let user_subagents = UserSubagentRegistry::new(data_dir);
         Ok(Self {
+            plugin_agent: Default::default(),
             context_strategy_leases: Default::default(),
             context_strategy_scans: Default::default(),
             data_dir: data_dir.to_path_buf(),
@@ -327,6 +329,7 @@ impl AppState {
     pub fn shutdown(&mut self) {
         self.shutting_down = true;
         self.exec_reads.clear();
+        self.plugin_agent.clear();
         self.processes.shutdown();
         for sender in self.active_bash_cancellations.values() {
             let _ = sender.send(true);

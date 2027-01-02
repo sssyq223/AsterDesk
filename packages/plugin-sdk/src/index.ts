@@ -1,3 +1,4 @@
+export type { PluginRunInput, PluginRunEvent, PluginRunResult, PluginRunControl, PluginRunStatus, PluginRunApi } from "./plugin-run.js";
 import { validateAgentContributions, type ContextStrategyContribution } from "./context-strategies.js";
 import type { BrowserPressKey, BrowserState, BrowserTabInfo } from "./browser.js";
 export type { BrowserState, BrowserTabInfo } from "./browser.js";
@@ -1399,6 +1400,8 @@ export type PluginHostApi = {
     registerTool: (tool: PluginTool) => Promise<void>;
     unregisterTool: (name: string) => Promise<void>;
     complete: (input: PluginCompleteInput) => Promise<PluginCompleteResult>;
+    /** Separate high-risk agent.run grant; plugin-process only. */
+    run?: import("./plugin-run.js").PluginRunApi;
   };
   models: {
     list: () => Promise<PluginModelInfo[]>;
@@ -1616,6 +1619,9 @@ export const PLUGIN_PERMISSIONS = [
   "agent.tool.register",
   "agent.prompt.inject",
   "agent.complete",
+  "agent.run",
+  "agent.run.project",
+  "agent.run.project.write",
   "agent.extension",
   "agent.expert",
   "agent.modelContext",

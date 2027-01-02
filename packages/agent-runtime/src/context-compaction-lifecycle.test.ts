@@ -96,7 +96,7 @@ const turn = { toolResults: [], message: undefined } as unknown as PrepareNextTu
 it("discloses a prepared background draft after settlement, drains progress, then installs at the next boundary", async () => {
   const entered = deferred<void>(), summary = deferred<Response>();
   const saving = deferred<void>(), saved = deferred<void>();
-  const secretSummary = "Prepared fixture summary must stay private until installation";
+  const secretSummary = "Prepared fixture summary is readable before installation";
   const f = actor("main", { summary: () => { entered.resolve(); return summary.promise; },
     progressSave: async progress => {
       if (progress.phase === "prepared") { saving.resolve(); await saved.promise; }
@@ -112,14 +112,16 @@ it("discloses a prepared background draft after settlement, drains progress, the
   f.entries.push(delegateEntry(f.entries, "live-tail", { role: "user", content: "new unsummarized goal", timestamp: 3 }));
   summary.resolve(response(secretSummary));
   await job.promise;
-  expect(f.runtime.getStatus().compactionProgress).toEqual({ ...start.progress, phase: "prepared" });
+  expect(f.runtime.getStatus().compactionProgress).toEqual({ ...start.progress, phase: "prepared", preview: { summary: secretSummary } });
   expect(f.runtime.getStatus().isRunning).toBe(false);
   expect(f.runtime.getStatus().contextGeneration).toBe(generation);
   expect(f.events).toContainEqual(expect.objectContaining({ type: "status", status: expect.objectContaining({
-    isRunning: false, compactionProgress: { ...start.progress, phase: "prepared" },
+    isRunning: false, compactionProgress: { ...start.progress, phase: "prepared", preview: { summary: secretSummary } },
   }) }));
   expect(f.events?.filter(e => e.type === "compaction_end")).toEqual([]);
-  expect(JSON.stringify(f.events)).not.toContain(secretSummary);
+  expect(JSON.stringify(f.events)).toContain(secretSummary);
+  expect(JSON.stringify(f.entries)).not.toContain(secretSummary);
+  expect(vi.mocked(globalThis.fetch).mock.calls).toHaveLength(1);
   expect(f.writes).toEqual([]);
   expect(f.checkpoint()).toBeUndefined();
   let installed = false;
@@ -131,6 +133,7 @@ it("discloses a prepared background draft after settlement, drains progress, the
   } finally { saved.resolve(); }
   const next = await pending;
   expect(f.progressWrites?.map(p => p.phase)).toEqual(["running", "prepared"]);
+  expect(JSON.stringify(f.progressWrites)).not.toContain(secretSummary);
   expect(f.writes).toHaveLength(1);
   expect(f.checkpoint()?.throughMessageId).toBe("evidence");
   expect(JSON.stringify(next.context?.messages)).toContain("new unsummarized goal");
@@ -170,7 +173,8 @@ it.each(["stop", "dispose", "config"] as const)("interrupts an already prepared 
   if (change === "stop") await f.stop();
   else if (change === "dispose") await f.runtime.dispose();
   else f.changeConfig();
-  expect(f.runtime.getStatus().compactionProgress).toEqual({ ...prepared, phase: "interrupted" });
+  expect(f.runtime.getStatus().compactionProgress).toMatchObject({ id: prepared?.id, phase: "interrupted" });
+  expect(f.runtime.getStatus().compactionProgress).not.toHaveProperty("preview");
   expect(f.writes).toEqual([]);
 });
 

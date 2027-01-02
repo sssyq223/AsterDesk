@@ -121,3 +121,8 @@ after capture. No screen/parent-window fallback, target ID, filesystem output,
 remote page or new desktop permission is introduced. Each sender allows one
 in-flight operation with a 250 ms start interval; globally at most two execute.
 Overload rejects rather than queues.
+
+A 15-second deadline rejects a stalled capture reply. Because native capture is
+not cancellable, its concurrency permit remains held until native settlement or
+sender destruction. Destroyed owners release their permit exactly once; late
+pixels and failures are discarded.

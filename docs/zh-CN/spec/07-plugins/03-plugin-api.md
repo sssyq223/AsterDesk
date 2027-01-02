@@ -690,6 +690,12 @@ Session ID，并复用该会话的项目、模型、上下文和权限配置；`
 
 渲染器可以读取单独的侧边栏协作投影，但插件面板不能绕过此网关调用变更操作。
 
+### agent.run（可选；需要 `agent.run`）
+
+仅插件进程可调用的独立多轮执行，显式传入消息，可选受限原生文件工具，支持后台状态、
+事件及停止/暂停/恢复/追加消息。SDK、独立项目读写授权、限额与后置功能见
+[首批契约](plugin-agent-runs.md)。不继承当前聊天、shell、Plan/Goal 或扩展，未知字段拒绝。
+
 ### agent.complete（需要 `agent.complete`）
 ```ts
 pi.agent.complete(input: {

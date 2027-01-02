@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, Rectangle, WebContents } from "electron";
+import type { IpcMainInvokeEvent, NativeImage, Rectangle, WebContents } from "electron";
 
 const MAX_EDGE = 4096;
 const MAX_AREA = 8_388_608;
@@ -67,19 +67,48 @@ export async function capturePanelRegion(
   const state = { busy: true, started: now };
   captures.set(sender, state);
   active++;
-  try {
-    let image = await sender.capturePage(rect, { stayHidden: true });
-    const current = checkSurface();
-    if (current.zoom !== zoom || x + width > current.viewport.width || y + height > current.viewport.height || image.isEmpty()) {
-      throw new Error("capture unavailable");
-    }
-    const size = image.getSize();
-    if (size.width !== region.width || size.height !== region.height) image = image.resize({ width: region.width, height: region.height });
-    const png = image.toPNG({ scaleFactor: 1 });
-    if (!png.length) throw new Error("capture unavailable");
-    return { dataUrl: `data:image/png;base64,${png.toString("base64")}`, width: region.width, height: region.height, source: "live" };
-  } finally {
+  // A deadline bounds the reply, not the uncancellable native operation. Keep
+  // its permit until native settlement or sender destruction releases resources.
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
     state.busy = false;
     active--;
+  };
+  let image = await new Promise<NativeImage>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      sender.removeListener("destroyed", onDestroyed);
+      release();
+    };
+    const onDestroyed = () => {
+      cleanup();
+      reject(new Error("capture sender destroyed"));
+    };
+    const timer = setTimeout(() => reject(new Error("capture timed out")), 15_000);
+    timer.unref();
+    sender.once("destroyed", onDestroyed);
+    try {
+      sender.capturePage(rect, { stayHidden: true }).then(value => {
+        cleanup();
+        resolve(value);
+      }, error => {
+        cleanup();
+        reject(error);
+      });
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+  const current = checkSurface();
+  if (current.zoom !== zoom || x + width > current.viewport.width || y + height > current.viewport.height || image.isEmpty()) {
+    throw new Error("capture unavailable");
   }
+  const size = image.getSize();
+  if (size.width !== region.width || size.height !== region.height) image = image.resize({ width: region.width, height: region.height });
+  const png = image.toPNG({ scaleFactor: 1 });
+  if (!png.length) throw new Error("capture unavailable");
+  return { dataUrl: `data:image/png;base64,${png.toString("base64")}`, width: region.width, height: region.height, source: "live" };
 }

@@ -846,6 +846,12 @@ Background generation completion publishes `phase: "prepared"` in
 summary waiting for safe application, not `compaction_end` or an installed context
 generation. Renderer progress reconciliation accepts this metadata after turn
 settlement without accepting stale conversational activity or ledger fields.
+Prepared live status may include optional `preview: { summary }` for immediate
+read-only viewing with the completed automatic label. It is excluded from durable
+progress writes and model requests, invalidated on terminal/retry/restoration, and
+is not an installed checkpoint. Same-attempt durable echoes retain live enrichment;
+receipts and terminal states dominate late previews. See the presentation contract
+for re-entry, fallback labels and unchanged folding rules.
 
 `compaction_end.mark` is present whenever a checkpoint was installed. It is the
 renderer's whole view of that compaction: `id`, the `throughMessageId` anchor the

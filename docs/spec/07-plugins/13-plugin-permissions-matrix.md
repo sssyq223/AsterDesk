@@ -69,6 +69,9 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `session.delete.own` | high | `pi.session.delete` | Confirm at install | Trash/purge only the calling plugin's imported sessions; rate-limited |
 | `usage.read` | medium | `pi.usage.listTurns` | Confirm at install | Read-only listing of completed-turn facts (per-turn token counters and identifiers, keyset-paginated); no message body and no write path |
 | `agent.complete` | high | `pi.agent.complete` | Confirm at install | Host-owned one-shot; spends user quota; `includeSessionContext` also needs `session.read` |
+| `agent.run` | high | `pi.agent.run` | Explicit consent | Independent explicit-context multi-turn model use; no current chat |
+| `agent.run.project` | high | Native run Read/Glob/Grep | Explicit consent | Captured local workspace or narrower directory only |
+| `agent.run.project.write` | high | Native run Write/Edit | Explicit consent | Also needs run/project grants; read-only input still denies writes |
 | `speech.adapter.register` | high | `pi.speech.registerAdapter` / `unregisterAdapter` | Confirm at install | Registers a speech protocol. Handles stay in the guest; HTTP plans are executed by the host with the bound provider key and must stay on that origin. Built-in protocol ids are reserved |
 
 Host-rendered `contributes.uiSlots` requires no additional grant. The host
@@ -222,6 +225,9 @@ so "Modify the files it lists" is followed by the list.
 | `session.delete.own` | Trash or purge sessions imported by this plugin | 将此插件导入的会话移入回收站或清除 |
 | `usage.read` | Read usage statistics | 读取用量统计 |
 | `agent.complete` | Run a one-shot completion with your models | 用你的模型发起一次补全 |
+| `agent.run` | Run an independent agent with your models | 用你的模型运行独立 Agent |
+| `agent.run.project` | Let agent runs read project files | 允许独立 Agent 读取项目文件 |
+| `agent.run.project.write` | Let agent runs edit project files | 允许独立 Agent 修改项目文件 |
 | `speech.adapter.register` | Register a speech adapter | 注册语音适配器 |
 | `audio.capture.background` | Use the microphone in the background | 后台使用麦克风 |
 | `audio.playback.background` | Play audio in the background | 后台播放声音 |

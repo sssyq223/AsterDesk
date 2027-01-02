@@ -8,6 +8,13 @@ document reparenting, authenticated crop boundaries, synthetic preview and
 Keep/Revert ownership. This does not authorize `verify:ui:*` or use of an
 existing desktop/profile; real user-theme visual acceptance remains separate.
 
+### E2E-PLUGIN-agent-runs
+
+The [independent-run scenario](e2e/plugin-agent-runs.md) maps the real plugin
+process, broker, native file lease and compiled runtime boundaries to focused
+offline tests. It covers explicit multi-turn tools, events/controls, ownership,
+revocation and cleanup without a live Desktop, user profile or paid provider.
+
 ### E2E-PLUGIN-project-roots
 
 The [project-root acceptance scenario](e2e/plugin-project-roots.md) covers the
@@ -17549,6 +17556,16 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Status:** Documented; run against the task/PR integration candidate.
 
 
+### E2E-SUBAGENT-response-repair-handoff
+
+Run `pnpm test:e2e:subagent-models` (repair-handoff). Have the parent call
+Task then TaskWait. Return malformed tool arguments on the initial child
+request and three retries. Confirm the next request exposes no tools and
+the parent receives the child's summary, `SUBAGENT_MALFORMED_TOOL_CALL`,
+and `reportKind=partial`. No further child request occurs without parent action.
+Transport tests in `subagent-fallback.test.ts` also cover interrupted resumed
+streams, rejected mutations, and retaining completed edits exactly once.
+
 ### E2E-SUBAGENT-ordered-model-fallback-preserves-work
 
 - **Preconditions**: A configured primary and at least three alternatives use
@@ -19776,9 +19793,17 @@ request retains its own duration. Automated coverage:
 
 End a turn after its answer arrives but before background installation. Verify the
 running row remains visible outside the collapsed process and expanding neither
-loses nor duplicates it. Publish real prepared progress, require an untimed waiting
-label, then remount and verify it remains visible. Install the same-identity receipt:
-it folds back into process history and expanding reveals exactly one completed row.
+loses nor duplicates it. Publish prepared progress with a memory-only summary,
+require the untimed completed automatic label, click and read the exact summary,
+then close with Escape. Remount with durable-only marks plus live status and verify
+the reader remains available and visible outside the fold. Install the same-identity
+receipt while its reader is open: content updates without moving the row, which
+folds back into process history; expanding reveals exactly one completed row.
+Pair with runtime storage/restart tests: previews never enter pending-slot writes,
+requests or checkpoints before the safe boundary, and terminal/retry/restoration
+invalidates them. Durable same-attempt echoes retain the reader; late previews do
+not revive interrupted or installed work. Preserve automatic/manual running wording
+and verify the completed manual Chinese label "上下文已手动压缩".
 Pair with `retry-status-order.test.mjs`: progress after terminal or newer-turn status
 advances only the compaction slot, never activity, turn identity or token ledger.
 Late running/prepared cannot rewind preparation, cancellation or completion.
@@ -20479,3 +20504,11 @@ skipped test are not a pass.
 - Retain Host checks for exact binding/scope/authorization on every file RPC,
   invalid names and the 128-byte limit, 256 files and the shared 10 MiB quota.
   Confirm no physical/workspace file access and no schema migration are added.
+
+### E2E-SESSION-auto-archive
+
+- **Preconditions**: A local fixture profile with sessions at controlled timestamps, including empty, pinned, active, running, permission-pending, question-pending, queued, planned, already archived, and ordinary idle sessions.
+- **Steps**: Leave the setting absent/off and verify no automatic archive. Select 7, 14, and 30 days in Settings and verify only eligible sessions older than the cutoff are archived. Keep a turn running and change the sidebar while a scan is pending; the fresh running snapshot must win. Restore an automatically archived session, rescan before new activity, then add new activity and let it become eligible again. Restart with persisted sidebar metadata and verify `autoArchived` and the restore exemption survive.
+- **Expected**: Automatic archive is non-destructive, excludes protected sessions, is disabled by default, persists through the Host-owned sidebar preference boundary, and does not immediately re-archive a restored session.
+- **Automation**: `apps/desktop/test/session-auto-archive.test.mjs`, `session-auto-archive-selection.test.mjs`, `settings-session-auto-archive.test.mjs`, and Host sidebar preference database round-trip tests.
+- **Scope**: Offline renderer/state and Host persistence fixtures; no real provider, user profile, workspace deletion, or compression is used.

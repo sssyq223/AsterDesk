@@ -57,6 +57,10 @@ impl Drop for TestRgGuard {
 }
 
 pub fn try_system_rg(req: SystemGrep<'_>) -> Option<Value> {
+    // Plugin policy must filter entries in-process, never via external rg.
+    if crate::plugin_agent::files::current().is_some() {
+        return None;
+    }
     let rg = resolve_rg()?;
     grep_with_rg(&rg, req)
 }

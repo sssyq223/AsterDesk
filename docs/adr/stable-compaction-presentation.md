@@ -56,11 +56,26 @@ while the turn is active; only a settled, collapsed process hides completed hist
 Hiding the row at answer completion loses real ongoing work. Keeping `running`
 until installation misrepresents a parked draft and counts idle waiting as generation.
 A renderer inference from turn settlement cannot distinguish those cases. Explicit
-runtime progress preserves that distinction with no new event kind, table or summary
-content in display metadata. Same-attempt phase ordering blocks delayed regressions;
+runtime progress preserves that distinction with no new event kind or table. Same-attempt phase ordering blocks delayed regressions;
 completed receipts remain authoritative. Progress-only late statuses cannot revive
 conversation activity or overwrite its token ledger.
 
 The enum extension requires matching app components: older hosts reject prepared
 writes. Existing records remain readable, no schema migration is needed, and restart
 marks a prepared slot interrupted because its unpublished draft is memory-only.
+
+## 2027-01-02 amendment: read-only prepared summary
+
+Live prepared status may include `preview: { summary }`. The row uses the completed
+automatic wording and opens a read-only reader immediately; phase, installation,
+generation, ledger, request boundaries and folding remain unchanged. Manual receipts
+use explicit completed manual wording. Initiation and running labels do not change.
+
+The alternative of installing early would change model-context safety. Keeping a
+waiting-only reader would hide an already generated summary. The optional live field
+separates reading from installation: runtime publishes it only after the existing
+job/revision/generation/abort guards, explicitly excludes it from durable writes,
+and clears it on failure, interruption, retry or restoration. Same-attempt durable
+echoes retain live enrichment; terminal progress and receipts dominate stale previews.
+Renderer re-entry hydrates from live status; restart never recovers an applicable
+draft. No SQL or durable progress contract changes are needed.

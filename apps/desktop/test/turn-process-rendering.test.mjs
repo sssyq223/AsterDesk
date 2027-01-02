@@ -241,7 +241,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(completedWhileRunning, foldedRow);
     // Installation stays visible until the conversational turn settles.
     assert.doesNotMatch(rowButton(completedWhileRunning), /disabled/);
-    assert.match(rowButton(completedWhileRunning), /上下文自动压缩/);
+    assert.match(rowButton(completedWhileRunning), /上下文已自动压缩/);
     assert.ok(completedWhileRunning.indexOf('data-compaction-id="compaction-live"')
       < completedWhileRunning.indexOf("Continuing while context compacts"));
 
@@ -360,7 +360,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.ok(userRowIndex < terminalHtml.indexOf("NEXT ASSISTANT ANSWER"));
     assert.match(terminalHtml, foldedRow);
     assert.doesNotMatch(rowButton(terminalHtml), /disabled/);
-    assert.match(rowButton(terminalHtml), /上下文自动压缩/);
+    assert.match(rowButton(terminalHtml), /上下文已自动压缩/);
     for (const answerStarted of [false, true]) {
       const streamingMessages = [...messages.slice(0, -1), row("streaming-final", "assistant",
         answerStarted ? "STREAMING CONCLUSION" : "", { status: "streaming" })];
@@ -437,7 +437,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       messageId: "compaction-tool", requestId: 1, query: "result",
     });
     assert.match(expandedCheckpoint, /aria-expanded="true"/);
-    assert.match(expandedCheckpoint, /上下文自动压缩/);
+    assert.match(expandedCheckpoint, /上下文已自动压缩/);
     assert.doesNotMatch(expandedCheckpoint, /turn-process-step" hidden/);
     assert.equal((expandedCheckpoint.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
     visibleCheckpoint(expandedCheckpoint);

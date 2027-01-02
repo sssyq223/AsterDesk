@@ -120,6 +120,11 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.promptEnhancementModelFollow",
       "settings.promptEnhancementThinking",
       "settings.largePasteThreshold",
+      "nav.sessions",
+      "settings.sessionAutoArchive",
+      "settings.sessionAutoArchiveDesc",
+      "settings.sessionAutoArchiveOff",
+      "settings.sessionAutoArchiveDays",
     ],
   },
   {

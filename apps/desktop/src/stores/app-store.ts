@@ -718,6 +718,7 @@ export const useAppStore = create<AppState>((set, get) => {
         unreadNotificationCount: notifications.unreadCount,
         sessionOutcomes: latestSessionOutcomes(notifications.notifications),
       });
+      get().scanSessionAutoArchive({ force: true, runningSessionIds: sessions.runningSessionIds });
 
       // Refresh launcher entries before restoring retained work-panel state.
       // Checkpoints always use the session-rooted, read-only file tab.

@@ -1,5 +1,18 @@
 # 06. Host RPC Protocol
 
+## Ephemeral plugin agent file leases
+
+Main-only `pluginAgent.begin` accepts `{pluginId, runId, root?, paths?, readOnly,
+tools, timeoutMs}` and returns `{leaseId, tools}` with native tool definitions.
+`pluginAgent.check({leaseId})` revalidates live ownership/grants/workspace;
+`pluginAgent.execute({leaseId, toolCallId, toolName, args})` executes one admitted
+native file request; `pluginAgent.end({leaseId})` idempotently revokes the lease.
+Check/end return `{ok: true}`. Inputs reject unknown fields. These methods are
+absent from the ordinary session sidecar Host allowlist and never trust a
+plugin-supplied lease or workspace. Main supplies identity from its loaded
+instance. No session/database row or durable edit receipt is created. See
+[independent plugin runs](../07-plugins/plugin-agent-runs.md).
+
 ## Expert delivery and confirmation
 
 The scoped sidecar bridge routes `experts.beforeTurnFinish` and

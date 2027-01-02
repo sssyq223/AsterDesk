@@ -202,10 +202,12 @@ test("API settlement without an end event interrupts its owned prepared draft", 
   mockCompact(t, () => pending.promise);
   const request = f.compact();
   f.emit({ type: "compaction_start", reason: "manual", progress });
-  f.emit({ type: "status", status: { isRunning: true, compactionProgress: { ...progress, phase: "prepared" } } });
+  f.emit({ type: "status", status: { isRunning: true, compactionProgress: { ...progress, phase: "prepared", preview: { summary: "Adopted prepared draft" } } } });
   assert.equal(f.get().sessionCompactions.s[0].phase, "prepared");
+  assert.equal(f.get().sessionCompactions.s[0].preview?.summary, "Adopted prepared draft");
   pending.resolve({ accepted: true }); await request;
   assert.equal(f.get().sessionCompactions.s[0].phase, "interrupted");
+  assert.equal(f.get().sessionCompactions.s[0].preview, undefined, "manual interruption discards reader");
   assert.equal(f.get().isRunning, false);
 });
 

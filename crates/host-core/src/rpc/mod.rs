@@ -1,4 +1,5 @@
 mod context_strategy;
+mod plugin_agent;
 mod settings_validation;
 use settings_validation::validate_settings_value;
 #[cfg(test)]
@@ -37,6 +38,7 @@ mod project_remove;
 mod project_remove_tests;
 mod request_budget;
 mod session_artifacts_rpc;
+mod session_catalog;
 mod session_configuration;
 mod session_experts_rpc;
 mod session_links;
@@ -1688,6 +1690,9 @@ async fn dispatch_request_inner(
     }
 
     match method {
+        "pluginAgent.begin" | "pluginAgent.check" | "pluginAgent.execute" | "pluginAgent.end" => {
+            plugin_agent::handle(&state, method, params).await
+        }
         "contextStrategy.open"
         | "contextStrategy.begin"
         | "contextStrategy.cancel"
@@ -2325,9 +2330,7 @@ async fn dispatch_request_inner(
 
         "session.list" => {
             let st = state.lock().await;
-            let sessions = sessions::list_sessions(&st.db)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!({ "sessions": sessions }))
+            session_catalog::list(&st.db).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
         }
         "session.exists" => {
             let id = params
@@ -4963,6 +4966,8 @@ async fn dispatch_request_inner(
                                 tool_call_id: p.tool_call_id.clone(),
                                 cancellation: cancellation_receiver.clone(),
                                 scope: exec_scope.clone(),
+                                plugin_policy: None,
+                                _plugin_run: None,
                                 _permit: tool_permit.clone(),
                             }),
                         },

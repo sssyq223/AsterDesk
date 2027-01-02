@@ -95,7 +95,7 @@ test("plugin panels expose host-owned dropped-file authorization", () => {
 test("plugin panel close does not read destroyed webContents", () => {
   assert.match(
     hostSource,
-    /const webContentsId = win\.webContents\.id;[\s\S]*?if \(widget\) this\.widgetLocales\.set\(webContentsId, request\.locale\);\s*win\.on\("closed", \(\) => \{\s*this\.pendingDrops\.delete\(webContentsId\);/,
+    /const webContentsId = win\.webContents\.id;[\s\S]*?if \(widget\) this\.widgetLocales\.set\(webContentsId, request\.locale\);[\s\S]*?win\.on\("closed", \(\) => \{\s*this\.pendingDrops\.delete\(webContentsId\);/,
     // The widget locale is cleared with the same captured id, never through a
     // destroyed webContents object.
   );
@@ -104,6 +104,9 @@ test("plugin panel close does not read destroyed webContents", () => {
     hostSource.indexOf("this.windows.set(key, win);"),
   );
   assert.doesNotMatch(closedHandler, /win\.webContents/);
+  for (const registry of ["pendingDrops", "captureEntries", "widgetLocales", "windowOwners"]) {
+    assert.ok(closedHandler.includes(`this.${registry}.delete(webContentsId)`));
+  }
 });
 
 test("plugin content is offset below the strict 46px host drag band", () => {

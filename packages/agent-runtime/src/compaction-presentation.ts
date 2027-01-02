@@ -8,7 +8,7 @@ export class CompactionPresentation {
 
   constructor(private readonly save: (progress: ContextCompactionProgress) => Promise<unknown>,
     restored?: ContextCompactionProgress) {
-    this.current = restored && { ...restored, phase: (restored.phase === "running" || restored.phase === "prepared") ? "interrupted" : restored.phase };
+    this.current = restored && { ...durableProgress(restored), phase: (restored.phase === "running" || restored.phase === "prepared") ? "interrupted" : restored.phase };
   }
 
   begin(throughMessageId: string): ContextCompactionProgress {
@@ -20,23 +20,23 @@ export class CompactionPresentation {
   }
 
   /** The summary is ready in memory, but model history has not changed. */
-  prepared(): ContextCompactionProgress | undefined {
+  prepared(preview?: ContextCompactionProgress["preview"]): ContextCompactionProgress | undefined {
     if (this.current?.phase !== "running") return this.current?.phase === "prepared" ? this.current : undefined;
-    this.current = { ...this.current, phase: "prepared" };
+    this.current = { ...this.current, phase: "prepared", ...(preview ? { preview } : {}) };
     this.persist();
     return this.current;
   }
 
   fail(interrupted = false): ContextCompactionProgress | undefined {
     if (!this.current) return undefined;
-    this.current = { ...this.current, phase: interrupted ? "interrupted" : "failed" };
+    this.current = { ...durableProgress(this.current), phase: interrupted ? "interrupted" : "failed" };
     this.persist();
     return this.current;
   }
 
   private persist(): void {
-    const progress = this.current;
-    if (!progress) return;
+    if (!this.current) return;
+    const progress = durableProgress(this.current);
     this.writes = this.writes.then(() => this.save(progress)).then(() => undefined).catch(error => {
       // Presentation storage must not prevent context safety/recovery.
       console.error("[agent-runtime] compaction presentation persistence failed", String(error));
@@ -45,4 +45,11 @@ export class CompactionPresentation {
 
   async beforeCheckpoint(): Promise<void> { await this.writes; }
   complete(): void { this.current = undefined; }
+}
+
+/** Explicit allowlist for the host's versioned, summary-free pending slot. */
+function durableProgress(progress: ContextCompactionProgress): ContextCompactionProgress {
+  return { version: progress.version, id: progress.id, throughMessageId: progress.throughMessageId,
+    phase: progress.phase, attempt: progress.attempt,
+    ...(progress.startedAt !== undefined ? { startedAt: progress.startedAt } : {}) };
 }

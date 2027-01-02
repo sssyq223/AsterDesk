@@ -25,7 +25,10 @@ record that they have passed.
    output CSS dimensions and pixels at non-unit zoom. Reject malformed/oversize
    bounds, child frames, widgets, stale entries, hidden views, moved contexts,
    permission revocation and excess concurrency, including changes during the
-   asynchronous capture. Never return parent-window pixels.
+   asynchronous capture. Never return parent-window pixels. A stalled native
+   capture rejects after 15 seconds but retains its permit until settlement or
+   sender destruction. Destroy both hung owners and verify new captures work;
+   late results must neither leak pixels nor release a permit twice.
 4. Call `themes.preview` from panel and child plugin APIs with scoped CSS,
    variables and a package raster. Render the synthetic catalog, inspect and
    hit-test components, then dispose. Confirm PNG output and no preload, network,

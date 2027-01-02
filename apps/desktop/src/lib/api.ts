@@ -1,3 +1,4 @@
+import { resolveSessionAutoArchiveDays } from "./session-auto-archive";
 import { composerSuggestionMessage, type ComposerSuggestionMessage } from "./composer-suggestion-message";
 import { localizeBuiltinCommand } from "./builtin-command-label";
 import type {
@@ -394,6 +395,7 @@ export type SessionHistoryReadOptions = {
 export function normalizeSettings(settings: AppSettings): AppSettings {
   return {
     ...settings,
+    sessionAutoArchiveDays: resolveSessionAutoArchiveDays(settings.sessionAutoArchiveDays),
     defaultMode: normalizeMode((settings as { defaultMode?: unknown }).defaultMode),
     defaultCommandShell: isCommandShellId(
       (settings as { defaultCommandShell?: unknown }).defaultCommandShell,
@@ -412,6 +414,9 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
 }
 
 export function validateSettingsWrite(settings: AppSettings): AppSettings {
+  if (settings.sessionAutoArchiveDays != null && !resolveSessionAutoArchiveDays(settings.sessionAutoArchiveDays)) {
+    throw Object.assign(new Error("sessionAutoArchiveDays is invalid"), { errorCode: "INVALID_PARAMS" });
+  }
   if (settings.notificationSound !== undefined) {
     settings = { ...settings, notificationSound: validateNotificationSound(settings.notificationSound) };
   }
@@ -663,7 +668,7 @@ export const api = {
       sessionId,
     }),
   listSessions: () =>
-    invoke<{ sessions: SessionSummary[] }>(IPC.invoke.sessionList).then((result) => ({
+    invoke<{ sessions: SessionSummary[]; runningSessionIds?: string[] }>(IPC.invoke.sessionList).then((result) => ({
       ...result,
       sessions: result.sessions.map(normalizeSession),
     })),
