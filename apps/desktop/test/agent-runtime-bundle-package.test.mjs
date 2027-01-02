@@ -21,7 +21,7 @@ const agentRuntimePackageJson = JSON.parse(
 const bundleScript = agentRuntimePackageJson.scripts.bundle ?? "";
 
 // The same probe exercises the ESM output, bundled local imports, compile-time
-// runtime flag and CommonJS require shim for both packaged entry points.
+// runtime flag and CommonJS require shim for all packaged entry points.
 function fixtureEntry(entry) {
   return `
 import { value } from "./bundle-probe.js";
@@ -82,6 +82,7 @@ test("agent-runtime bundler produces a standalone ESM package", async (t) => {
     await copyFile(new URL("src/browser-repl/tab-selection.ts", runtimeRoot), join(fixtureRoot, "src/tab-selection.ts"));
     await writeFile(join(fixtureRoot, "src/sidecar.ts"),
       fixtureEntry("sidecar") + 'export { BrowserReplSandbox } from "./sandbox.js";\n');
+    await writeFile(join(fixtureRoot, "src/plugin-run-sidecar.ts"), fixtureEntry("plugin-run-sidecar"));
     await writeFile(join(fixtureRoot, "scripts/exec-worker.mjs"), fixtureEntry("exec-worker"));
     await copyFile(new URL("scripts/browser-repl-worker.mjs", runtimeRoot), join(fixtureRoot, "scripts/browser-repl-worker.mjs"));
     execFileSync(process.execPath, [scriptPath], {
@@ -122,8 +123,8 @@ test("agent-runtime bundler produces a standalone ESM package", async (t) => {
       }
     });
 
-    await t.test("both bundled entries execute as ESM without workspace dependencies", () => {
-      for (const entry of ["sidecar", "exec-worker"]) {
+    await t.test("all bundled entries execute as ESM without workspace dependencies", () => {
+      for (const entry of ["sidecar", "exec-worker", "plugin-run-sidecar"]) {
         const url = pathToFileURL(join(installed, `${entry}.js`)).href;
         const output = execFileSync(process.execPath, [
           "--input-type=module",
