@@ -221,6 +221,7 @@ export function WorkPanel({
   sidebarWidth = 0,
   onAutoCollapseSidebar,
   maximized = false,
+  temporaryWidth,
   onClose,
   onToggleMaximize,
   headerActions,
@@ -247,6 +248,8 @@ export function WorkPanel({
   onAutoCollapseSidebar?: () => void;
   /** Preview mode: the panel takes MainChat's width as well. */
   maximized?: boolean;
+  /** Main-authorized plugin override; never written to the user's width preference. */
+  temporaryWidth?: number;
   /** Hides the entire dock without closing its tabs or sessions. */
   onClose?: () => void;
   /** Toggles the preview mode from the panel header. */
@@ -325,7 +328,7 @@ export function WorkPanel({
     };
   }, []);
 
-  const requestedPanelWidth = clampWorkPanelWidth(panelDragWidth ?? width);
+  const requestedPanelWidth = panelDragWidth === null && temporaryWidth !== undefined ? temporaryWidth : clampWorkPanelWidth(panelDragWidth ?? width);
   // The first render can precede ResizeObserver's first notification. Use a
   // conservative shell estimate for that frame; the measured width takes over
   // before a user can interact with the divider.
@@ -348,17 +351,17 @@ export function WorkPanel({
   const isResizing = panelDragWidth !== null;
 
   useLayoutEffect(() => {
-    if (!exiting && layout.shouldCollapseSidebar) onAutoCollapseSidebar?.();
-  }, [exiting, layout.shouldCollapseSidebar, onAutoCollapseSidebar]);
+    if (temporaryWidth === undefined && !exiting && layout.shouldCollapseSidebar) onAutoCollapseSidebar?.();
+  }, [exiting, layout.shouldCollapseSidebar, onAutoCollapseSidebar, temporaryWidth]);
 
   useLayoutEffect(() => {
     // Let the sidebar finish yielding its width before evaluating the dock's
     // final budget. A window too narrow for both columns closes the dock.
     if (!requestedOpen || exiting || maximized || sidebarExiting || layout.shouldCollapseSidebar) return;
     if (!shouldCollapseWorkPanel(renderPanelWidth)) return;
-    setWidth(Math.max(WORK_PANEL_DEFAULT_WIDTH, width));
+    if (temporaryWidth === undefined) setWidth(Math.max(WORK_PANEL_DEFAULT_WIDTH, width));
     onClose?.();
-  }, [requestedOpen, exiting, maximized, sidebarExiting, layout.shouldCollapseSidebar, renderPanelWidth, width, setWidth, onClose]);
+  }, [requestedOpen, exiting, maximized, sidebarExiting, layout.shouldCollapseSidebar, renderPanelWidth, width, setWidth, onClose, temporaryWidth]);
 
   useEffect(() => {
     if (isResizing) {
@@ -864,7 +867,7 @@ export function WorkPanel({
           : null,
       )
     : t("panel.title");
-  const domGuests = window.piDesktop?.workPanelGuestBackend === "webview";
+  const domGuests = window.piDesktop?.workPanelGuestBackend === "webview" && activePluginView?.layout !== "focus";
   const exitAnimationReady = exiting && (domGuests || nativeSurfaceReadyForExit);
   const panelStyle = {
     width: renderPanelWidth,
@@ -1159,7 +1162,7 @@ export function WorkPanel({
                       workPanelContexts,
                     }) : undefined}
                     // Native WebContentsViews composite above renderer content.
-                    blocked={!domGuests && (exiting || panelBlocked || blockingOverlayActive)}
+                    blocked={(!domGuests || activePluginView?.layout === "focus") && (exiting || panelBlocked || blockingOverlayActive)}
                   />
                 </div>
               );

@@ -90,6 +90,12 @@ type BridgeHandler = (
   context?: { droppedPath?: string; senderId?: number; senderIsMainFrame?: boolean; userGesture?: boolean },
 ) => Promise<unknown>;
 
+export type PluginViewBridge = (
+  event: Pick<Electron.IpcMainInvokeEvent, "sender" | "senderFrame">,
+  pluginId: string, channel: string, input: unknown,
+  context: NonNullable<Parameters<BridgeHandler>[3]>,
+) => Promise<unknown> | undefined;
+
 /** Reports an egress attempt a panel was not allowed to make. */
 export type PluginPanelBlockedRequest = (input: {
   pluginId: string;
@@ -183,6 +189,8 @@ export class PluginPanelHost {
   private windowOwners = new Map<number, string>();
   private bridge: BridgeHandler;
   private onBlockedRequest?: PluginPanelBlockedRequest;
+  private viewBridge?: PluginViewBridge;
+  private readonly captureEntries = new Map<number, string>();
   private handlerReady = false;
   /** Paths reported by the preload for a real drop, keyed by web contents. */
   private pendingDrops = new Map<number, Map<string, number>>();
@@ -219,6 +227,20 @@ export class PluginPanelHost {
     this.senderResolvers.push(resolve);
   }
 
+  setViewBridge(bridge: PluginViewBridge): void { this.viewBridge = bridge; }
+
+  /** Ordinary panels only; widgets, Settings, stale files and hidden windows fail closed. */
+  captureSurfaceForSender(senderId: number, pluginId: string, expectedHtml?: string): { width: number; height: number } | null {
+    const win = this.windows.get(pluginId);
+    const url = this.captureEntries.get(senderId);
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.id !== senderId ||
+        !url || this.widgetLocales.has(senderId) || !win.isVisible() || win.isMinimized() ||
+        (expectedHtml === undefined || url !== pathToFileURL(expectedHtml).toString()) ||
+        win.webContents.isLoadingMainFrame() || win.webContents.getURL().split(/[?#]/, 1)[0] !== url) return null;
+    const { width, height } = win.getContentBounds();
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
   private ensureHandlers(): void {
     if (this.handlerReady) return;
     this.handlerReady = true;
@@ -248,12 +270,18 @@ export class PluginPanelHost {
           channel === "fs.registerDropped"
             ? this.consumeDroppedPath(event.sender.id, payload?.path)
             : undefined;
-        return this.bridge(pluginId, channel, payload, {
+        const context = {
           ...(droppedPath ? { droppedPath } : {}),
           senderId: event.sender.id,
           senderIsMainFrame: event.senderFrame === event.sender.mainFrame,
           userGesture: panelUserGesture(metadata, !!event.senderFrame && event.senderFrame === event.sender.mainFrame),
-        });
+        };
+        const intercepted = this.viewBridge?.(event, pluginId, channel, rawPayload, context);
+        if (intercepted) return intercepted;
+        if (channel === "view.setLayout" || channel === "view.setPlacement" || channel === "view.captureRegion") {
+          throw new Error("PERMISSION_DENIED: view service unavailable");
+        }
+        return this.bridge(pluginId, channel, payload, context);
       },
     );
 
@@ -279,6 +307,10 @@ export class PluginPanelHost {
           return;
         }
         const channel = String(rawChannel ?? "");
+        if (channel === "view.setLayout" || channel === "view.setPlacement" || channel === "view.captureRegion") {
+          event.returnValue = { ok: false, error: { code: "PERMISSION_DENIED", message: "view APIs require asynchronous invoke" } };
+          return;
+        }
         const payload =
           rawPayload && typeof rawPayload === "object"
             ? (rawPayload as Record<string, unknown>)
@@ -568,8 +600,10 @@ export class PluginPanelHost {
       }
     });
     if (widget) this.widgetLocales.set(webContentsId, request.locale);
+    if (!widget && request.surface !== "settings") this.captureEntries.set(webContentsId, url);
     win.on("closed", () => {
       this.pendingDrops.delete(webContentsId);
+      this.captureEntries.delete(webContentsId);
       this.widgetLocales.delete(webContentsId);
       this.windowOwners.delete(webContentsId);
       this.launcherInputs.delete(contents);

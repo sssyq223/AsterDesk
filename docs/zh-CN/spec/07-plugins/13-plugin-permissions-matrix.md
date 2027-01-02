@@ -255,3 +255,11 @@ assertFsAccess(pluginId, mode, requestedPath, sessionId) {
 钩子仅接收标识符和可选的模型元数据。返回文本有长度限制，标记为不可信，仅在当前受管理的桌面轮次内有效，每次请求都重新核验。
 不向钩子暴露历史、草稿、项目路径、系统提示词或子智能体。
    插件页面会把这件事说出来
+
+## 编辑界面权限
+
+编辑通道复用原权限，不增加桌面截图权限：`view.setLayout` 需要当前 `ui.view`
+focus 编辑视图；`view.setPlacement` 另需 `ui.panel` 和直接可信手势。
+`view.captureRegion` 只截自身可见普通面板或工作面板。`themes.preview` /
+`themes.trial` 需当前 `ui.theme`，预览不读真实应用像素，试用确认保留才写设置。
+详见[编辑界面契约](plugin-editing-surfaces.md)。

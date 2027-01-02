@@ -1091,6 +1091,11 @@ pi.events.off(event, handler)
 
 ## 6. 面板桥 API
 
+新增 `themes.preview` / `themes.trial`（以及可选 SDK 方法）支持隔离合成预览与限时
+保留/恢复试用，均需当前 `ui.theme`。`view.setLayout`、`view.setPlacement`、
+`view.captureRegion` 由 Main 核验 sender、权限与作用域。
+参数、资源限制、手势要求和现有主题兼容见[编辑界面契约](plugin-editing-surfaces.md)。
+
 面板UI不直接获取完整的`pi`；相反：
 
 ```ts

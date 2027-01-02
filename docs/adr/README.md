@@ -34,6 +34,7 @@ Each ADR includes:
 | plugin-session-open-activation | [Trusted plugin session opens activate the main window](plugin-session-open-activation.md) | Accepted |
 | plugin-reveal-view | [Let plugins reveal their own work panel views](plugin-reveal-view.md) | Accepted |
 | plugin-sidebar-views | [Open plugin views as standalone pages from the sidebar](plugin-sidebar-views.md) | Accepted |
+| plugin-editing-surfaces | [Preserve plugin editor document and theme preference ownership](plugin-editing-surfaces.md) | Accepted for implementation |
 | browser-element-pick-to-composer | [Browser element picks go to the Composer as HTML files](browser-element-pick-to-composer.md) | Accepted |
 | browser-login-popup | [Keep a restricted sign-in popup with its Browser tab](browser-login-popup.md) | Accepted |
 | mobile-session-context | [Read-only context for mobile sessions](mobile-session-context.md) | Accepted |

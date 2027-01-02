@@ -15,6 +15,9 @@ type Failure = NonNullable<SubagentRunResult["error"]>;
 
 // Never expose provider payloads, exception messages, network details or stacks.
 const reasons: Record<string, string> = {
+  SUBAGENT_MALFORMED_TOOL_CALL: "The model repeatedly returned invalid tool calls. No rejected call was executed.",
+  SUBAGENT_RESUME_RESPONSE_FAILED: "The first response after resuming failed before any new tool ran. The cause could not be classified.",
+  UNKNOWN_ERROR: "The failure could not be classified. Automatic retries stopped.",
   SUBAGENT_NO_REPORT: "The subagent finished without a usable report.",
   SUBAGENT_OUTPUT_TRUNCATED: "The subagent reached the model output limit before finishing. The partial report is preserved below.",
   SUBAGENT_UNKNOWN_FAILURE: "The subagent failed for an undetermined reason.",

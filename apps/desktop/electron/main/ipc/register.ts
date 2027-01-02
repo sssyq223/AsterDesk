@@ -58,6 +58,7 @@ export type RegisterIpcDependencies = Pick<SessionModelIpcDependencies, "resolve
   composerSuggestion: import("../services/composer-suggestion").ComposerSuggestionRelay;
   visibleSession: import("../services/visible-session").VisibleSession;
   liveVoice: LiveCallService;
+  withThemePreferenceChange?: <T>(write: () => Promise<T>) => Promise<T>;
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
   traySessions: ReturnType<typeof createTraySessions>;
@@ -335,6 +336,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     applyNotificationSound: dependencies.applyNotificationSound,
     liveVoice,
+    withThemePreferenceChange: dependencies.withThemePreferenceChange,
     getHost,
     getSidecar,
     dataDir,

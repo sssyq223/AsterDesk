@@ -1145,7 +1145,21 @@ provider/model, its declared tools, and the same host connection. A pinned or
 explicitly selected delegation model uses the exact provider/model binding
 saved in Settings for its effective thinking capability; models.dev supplies
 the baseline only. It runs under
-the same bounded provider retry policy as the parent. A delegate has no turn
+the parent's bounded provider retry policy with a tighter response-repair
+limit. Fresh and resumed delegates share up to three consecutive retries
+after a broken stream or a completed response with only invalid tool calls.
+A broken stream retries the request from retained history. A rejected batch
+asks for corrected calls without executing invalid arguments. Valid sibling
+calls proceed normally. A usable response resets this limit.
+After exhaustion the delegate gets one tool-free turn to summarize progress,
+blockers and remaining work. The parent receives a failed result with
+`STREAM_FAILED` or `SUBAGENT_MALFORMED_TOOL_CALL`, graded `partial` when
+there is usable text and `diagnostic` otherwise. Only the parent decides
+whether to resume. Cancellation and output limits still take precedence.
+An unclassified first response failure on resume before any tool runs is
+terminal (`SUBAGENT_RESUME_RESPONSE_FAILED`); no raw payload is forwarded.
+
+A delegate has no turn
 limit: it ends when it finishes, when the parent calls `TaskStop`, when the user
 Stops, or when a terminal parent error aborts it (ADR 0253). A document that
 still declares `maxTurns` loads normally and the key is ignored like any other

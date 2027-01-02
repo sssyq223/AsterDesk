@@ -698,12 +698,13 @@ const {
   flushPendingApplicationMenuCommands,
 } = state.applicationLifecycle;
 
-wirePluginThemeRuntimeServices({
+const pluginThemeServices = wirePluginThemeRuntimeServices({
   plugins,
   getHost: () => state.host,
   sendToRenderer,
   applyAppThemePreference,
   broadcastAppearance,
+  getLocale: () => state.updaterLocale,
 });
 
 state.closeBehaviorRuntime = createCloseBehaviorRuntime({
@@ -1015,6 +1016,7 @@ function registerIpc() {
   });
   return registerIpcHandlers({
     bindSessionViewRelease: pluginServices.bindSessionViewRelease,
+    withThemePreferenceChange: write => pluginThemeServices.withPreferenceChange(write),
     onTurnStarted: pluginServices.onTurnStarted,
     observePersistedUserMessage: pluginServices.observePersistedUserMessage,
     composerSuggestion: pluginServices.composerSuggestion,

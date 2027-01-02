@@ -291,6 +291,9 @@ type PluginViewContrib = {
   placement?: PluginViewPlacement; // defaults to "workPanel"
   scope?: PluginViewScope; // live page reuse only; defaults to "global"
   acceptsTranscriptSelection?: boolean; // work panel only; defaults to false
+  layout?: "focus" | "wideSplit" | "split"; // workPanel only
+  sidebarEntry?: boolean; // workPanel only; offer this same view from sidebar
+  dockTarget?: string; // sidebar only; another plugin-local workPanel id
 };
 
 type PluginSessionSourceContrib = {

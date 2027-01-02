@@ -415,6 +415,7 @@ export const IPC = {
     browserState: "asterdesk/browser/event/state",
     composerBrowserElement: "asterdesk/composer/event/browser-element",
     pluginViewReveal: "asterdesk/plugin/event/view-reveal",
+    pluginViewLayout: "asterdesk/plugin/event/view-layout",
     browserPreview: "asterdesk/browser/event/preview",
     windowMaximized: "asterdesk/window/event/maximized",
     windowFullScreen: "asterdesk/window/event/fullscreen",

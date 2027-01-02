@@ -1,5 +1,15 @@
 # 04. Plugin Security
 
+## Editing surface boundary
+
+[Editing surfaces](plugin-editing-surfaces.md) authenticate the calling guest,
+not payload IDs. Crops expose only its currently visible pixels with post-await
+rechecks, never app/screen fallback. Theme preview uses synthetic sandboxed DOM
+and bounded raster snapshots, not user data or picked-file authority. Trial
+confirmation is a separate scriptless window and persistence requires Keep;
+manual preference writes supersede a pending trial. Native placement is an
+explicit focus-editor opt-in; ordinary webview defaults remain unchanged.
+
 ## Independent run boundary
 
 [`agent.run`](plugin-agent-runs.md) is plugin-process-only and requires its own

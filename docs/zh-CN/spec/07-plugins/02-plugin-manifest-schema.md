@@ -179,6 +179,9 @@ type PluginViewContrib = {
   placement?: PluginViewPlacement; // 默认 "workPanel"
   scope?: PluginViewScope; // 仅控制页面复用，默认 "global"
   acceptsTranscriptSelection?: boolean; // 仅工作面板视图可开启，默认 false
+  layout?: "focus" | "wideSplit" | "split"; // workPanel only
+  sidebarEntry?: boolean; // workPanel only
+  dockTarget?: string; // sidebar only; another plugin-local workPanel id
 };
 
 type PluginSessionSourceContrib = {

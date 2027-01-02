@@ -525,6 +525,15 @@ export function classifyAgentError(err: unknown, capturedStatus?: number): Class
   if (/timeout|timed out/i.test(rawMessage)) {
     return result("TIMEOUT", true);
   }
+  // pi-ai reports these wire failures as ordinary Error strings, even after HTTP 200.
+  const wireError = rawMessage.trim();
+  if (wireError === "Error reading response: malformed server-sent event JSON." ||
+      wireError === "OpenAI Responses stream ended before a terminal response event" ||
+      wireError === "OpenAI Responses stream ended without a stop reason" ||
+      wireError === "Codex stream ended without a stop reason" ||
+      wireError.startsWith("OpenAI Responses stream completed with an unfinished tool call: ")) {
+    return result("STREAM_FAILED", true);
+  }
   if (STREAM_TERMINATION_PATTERN.test(rawMessage) || /stream (?:failed|error)|upstream aborted/i.test(rawMessage)) {
     return result("STREAM_FAILED", true);
   }

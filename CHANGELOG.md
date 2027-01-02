@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Plugin editors gain scoped layout controls, explicit focus-view native
+  detach/dock without reloading, and bounded crops of their own visible surface.
+  Existing browser/webview defaults remain unchanged. Theme plugins gain
+  isolated synthetic previews and a 15-second Keep/Revert trial; only Keep
+  saves the preference. Existing theme IDs, variables and assets are preserved.
+
 - Process plugins gain optional isolated `agent.run` tasks with explicit context,
   bounded native file tools, background events/status and stop/pause/resume/send.
   Separate explicit model/project/write grants protect the captured workspace;

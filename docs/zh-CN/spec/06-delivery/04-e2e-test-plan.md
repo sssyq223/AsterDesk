@@ -1,5 +1,12 @@
 # 04. E2E 测试 Plan
 
+### E2E-PLUGIN-editing-surfaces：编辑与主题预览
+
+隔离场景覆盖原生 document 跨隐藏窗口保状态、调用者局部截图和沙箱合成主题预览；
+服务/边界测试覆盖布局、权限、撤销、保留/恢复及最新设置优先。
+完整步骤与命令见[编辑验收](e2e/plugin-editing-surfaces.md)。
+不授权 `verify:ui:*`、使用现有桌面或用户 profile；用户主题的真实视觉验收单独记录。
+
 ### E2E-PLUGIN-agent-runs：独立运行
 
 [独立运行场景](e2e/plugin-agent-runs.md) 将真实插件进程、Main 队列、原生文件租约

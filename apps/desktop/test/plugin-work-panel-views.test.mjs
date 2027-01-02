@@ -97,7 +97,7 @@ test("plugin views reach the panel body and the empty state", () => {
 });
 
 test("the native surface keeps its full bounds while the launcher is active", () => {
-  assert.match(panelSource, /blocked=\{!domGuests && \(exiting \|\| panelBlocked \|\| blockingOverlayActive\)\}/s);
+  assert.ok(panelSource.includes('blocked={(!domGuests || activePluginView?.layout === "focus") && (exiting || panelBlocked || blockingOverlayActive)}'));
   assert.doesNotMatch(panelSource, /avoid: pluginSurface/);
   assert.doesNotMatch(panelSource, /menuOpen|work-panel-new-menu|placeWorkPanelMenu/);
   assert.doesNotMatch(viewTabSource, /occludedById/);
@@ -204,8 +204,8 @@ test("an embedded view drops the window-control chrome", () => {
 test("only one view is attached at a time and the cache is bounded", () => {
   assert.match(viewHostSource, /const MAX_LIVE_VIEWS = \d+/);
   assert.match(viewHostSource, /private evictBeyondLimit\(\)/);
-  // Never evict what is on screen.
-  assert.match(viewHostSource, /\.filter\(\(entry\) => entry\.key !== this\.visibleKey\)/);
+  // Never evict the dock owner or a detached editor holding unsaved state.
+  assert.ok(viewHostSource.includes('.filter((entry) => entry.key !== this.visibleKey && !entry.detached)'));
   // Showing one view detaches the previous, so a stale surface cannot linger
   // above the renderer during a fast tab switch.
   assert.match(

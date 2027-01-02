@@ -38,6 +38,7 @@ import { subscribeBrowserPreview } from "./browser-preview-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { refreshPluginSessionChange } from "../../stores/runtime/plugin-session-refresh";
 import { useSidebarTransition } from "./useSidebarTransition";
+import { usePluginViewLayout } from "./usePluginViewLayout";
 import { useTraySessions } from "./useTraySessions";
 import { isContextCardPlugin, selectContextCardSession } from "../chat/context/context-card-session";
 import { publishCardSelection } from "../../plugins/context-cards/api";
@@ -289,7 +290,8 @@ export function useAppShellRuntime() {
   // A native browser view must remain docked beside chat. Keep the ref and
   // returned value guarded in the same render so there is no frame where the
   // WebContentsView can cover the conversation before the clearing effect.
-  const renderedWorkPanelMaximized = !showingPluginPage && workPanelMaximized && !browserWorkPanelActive;
+  const pluginLayout = usePluginViewLayout(page === "chat" && workPanelOpen && !subagentPanelOpen);
+  const renderedWorkPanelMaximized = !showingPluginPage && (pluginLayout.maximized ?? workPanelMaximized) && !browserWorkPanelActive;
   workPanelMaximizedRef.current = renderedWorkPanelMaximized;
   const workPanelReservationRequest = useRef(0);
   const workPanelPresentationOwnerRef = useRef(activeSessionId);
@@ -1140,7 +1142,7 @@ export function useAppShellRuntime() {
     workPanelOpen,
     searchOpen,
     setSearchOpen,
-    sidebarCollapsed,
+    sidebarCollapsed: sidebarCollapsed || pluginLayout.hideSidebar,
     setSidebarCollapsed,
     sidebarEntering,
     sidebarExiting,
@@ -1166,7 +1168,8 @@ export function useAppShellRuntime() {
     finishWorkPanelExit,
     togglePresentedWorkPanel,
     workPanelMaximized: renderedWorkPanelMaximized,
-    toggleWorkPanelMaximize,
+    toggleWorkPanelMaximize: pluginLayout.toggle ?? toggleWorkPanelMaximize,
+    pluginPanelWidth: pluginLayout.temporaryWidth,
     backendDown,
     archMismatch,
     setArchMismatch,

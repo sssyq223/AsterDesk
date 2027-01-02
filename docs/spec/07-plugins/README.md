@@ -28,3 +28,4 @@ this directory define the normative contracts and implementation boundaries.
 | [18-slipwing-native.md](18-slipwing-native.md) | Original Slipwing CLI bridge and one-use approval |
 | [20-context-strategies.md](20-context-strategies.md) | Optional trusted plugin history projection with native compaction compatibility |
 | [plugin-project-roots.md](plugin-project-roots.md) | Process-only, load-owned project directory grants |
+| [plugin-editing-surfaces.md](plugin-editing-surfaces.md) | Scoped editor layout/placement/crops, synthetic theme preview and bounded trial |

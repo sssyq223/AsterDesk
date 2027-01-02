@@ -135,6 +135,17 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       assert.equal(await page.locator('dialog, img, .asktool-stack-front').count(), 0);
       assert.equal(images, before, 'ordinary inline choices never load rich images');
       await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).click();
+      const readable = await button('Submit answers').evaluate(button => {
+        // Message bubble overrides must never determine the action's contrast.
+        const card = button.closest('.asktool-card');
+        card.style.setProperty('--appearance-user-bg', 'white');
+        card.style.setProperty('--appearance-user-fg', 'white');
+        const { color, backgroundColor } = getComputedStyle(button);
+        card.style.removeProperty('--appearance-user-bg');
+        card.style.removeProperty('--appearance-user-fg');
+        return color !== backgroundColor;
+      });
+      assert.ok(readable, 'submit text must remain visible with custom bubble colors');
       await button('Submit answers').click();
       assert.deepEqual(await answers(), [[['Plan A · Guided']]]);
       await page.evaluate(() => window.renderCase('single'));
@@ -197,9 +208,9 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       assert.equal(await button('Submit answers').isEnabled(), true);
       await button('Next choice').click(); assert.equal(await button('Next choice').isDisabled(), true);
       assert.equal(await page.locator('.asktool-candidate-detail').evaluate(e => e === document.activeElement), true);
-      const shortLayout = await page.locator('dialog').evaluate(e => ({ height: e.getBoundingClientRect().height, scroll: e.scrollHeight > e.clientHeight, images: e.querySelectorAll('img').length }));
+      const shortLayout = await page.locator('dialog').evaluate(e => ({ height: e.getBoundingClientRect().height, detailHeight: e.querySelector('.asktool-candidate-nav').getBoundingClientRect().height, scroll: e.scrollHeight > e.clientHeight, images: e.querySelectorAll('img').length }));
       assert.equal(shortLayout.images, 0);
-      if (width >= 930) { assert.ok(shortLayout.height < 300, 'short no-image candidate stays content-sized'); assert.equal(shortLayout.scroll, false); }
+      if (width >= 930) { assert.ok(shortLayout.detailHeight < 100, 'short no-image candidate stays content-sized'); assert.equal(shortLayout.scroll, false); }
       results.push({ width, height, theme, shortNoImage: shortLayout });
       await button('Submit answers').focus();
       await page.keyboard.press('ArrowLeft'); const longHeading = page.getByRole('heading', { name: 'Plan B · Independent', exact: true }); await longHeading.waitFor();
@@ -256,7 +267,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
     await button('Submit answers').click(); assert.deepEqual(await answers(), [[['Plan A · Guided', 'Plan B · Independent']]]);
     for (const mode of ['single', 'legacy']) {
       await fresh(mode); if (mode === 'single') await open();
-      await page.getByRole('radio', { name: 'Enter another answer', exact: true }).click();
+      if (mode === 'single') await page.getByRole('radio', { name: 'Enter another answer', exact: true }).click();
       await page.getByRole('textbox').fill('My approach'); await page.getByRole('textbox').press('ArrowRight');
       if (mode === 'single') await page.getByRole('heading', { name: 'Plan A · Guided', exact: true }).waitFor();
       await page.getByRole('textbox').press('Enter'); assert.deepEqual(await answers(), [[['My approach']]]);

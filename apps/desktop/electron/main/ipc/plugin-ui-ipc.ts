@@ -147,6 +147,12 @@ export function registerPluginUiIpc({
           ref: pluginViewKey(pluginId, view.id),
           scope: pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID ? "global" : pluginViewScope(view),
           placement: view.placement === "sidebar" ? "sidebar" : "workPanel",
+          layout: view.layout,
+          ...(view.placement !== "sidebar" && view.sidebarEntry === true ? { sidebarEntry: true } : {}),
+          ...(view.placement === "sidebar" && typeof view.dockTarget === "string" &&
+            /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(view.dockTarget) && view.dockTarget !== view.id &&
+            contributed.some(target => target.id === view.dockTarget && target.placement !== "sidebar")
+            ? { dockTarget: view.dockTarget } : {}),
           ...(acceptsSelection(pluginId, view) ? { acceptsTranscriptSelection: true } : {}),
           title: resolvePluginLocalizedString(view.title, getUpdaterLocale(), view.id),
           pluginName: loaded.manifest.name,
@@ -368,6 +374,8 @@ export function registerPluginUiIpc({
         runtimeId: loaded.runtimeId,
         pluginId,
         viewId,
+        layout: loaded.manifest.contributes?.views?.find(view => view.id === viewId)?.layout,
+        title: resolvePluginLocalizedString(loaded.manifest.contributes?.views?.find(view => view.id === viewId)?.title, getUpdaterLocale(), viewId),
         ...page,
         locale: getUpdaterLocale(),
         theme: getPluginPanelTheme(),

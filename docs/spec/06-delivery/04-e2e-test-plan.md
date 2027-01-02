@@ -1,5 +1,13 @@
 # 04. E2E Test Plan
 
+
+### E2E-PLUGIN-editing-surfaces
+
+See [editing acceptance](e2e/plugin-editing-surfaces.md) for isolated native
+document reparenting, authenticated crop boundaries, synthetic preview and
+Keep/Revert ownership. This does not authorize `verify:ui:*` or use of an
+existing desktop/profile; real user-theme visual acceptance remains separate.
+
 ### E2E-PLUGIN-agent-runs
 
 The [independent-run scenario](e2e/plugin-agent-runs.md) maps the real plugin
@@ -17558,6 +17566,16 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs:** IPC native routing; runtime §12; storage §12; security §12.
 - **Status:** Documented; run against the task/PR integration candidate.
 
+
+### E2E-SUBAGENT-response-repair-handoff
+
+Run `pnpm test:e2e:subagent-models` (repair-handoff). Have the parent call
+Task then TaskWait. Return malformed tool arguments on the initial child
+request and three retries. Confirm the next request exposes no tools and
+the parent receives the child's summary, `SUBAGENT_MALFORMED_TOOL_CALL`,
+and `reportKind=partial`. No further child request occurs without parent action.
+Transport tests in `subagent-fallback.test.ts` also cover interrupted resumed
+streams, rejected mutations, and retaining completed edits exactly once.
 
 ### E2E-SUBAGENT-ordered-model-fallback-preserves-work
 

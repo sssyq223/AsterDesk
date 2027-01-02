@@ -1,6 +1,7 @@
 import type { PluginViewSelection } from "@asterdesk/plugin-sdk";
 import { session, shell, type BrowserWindow } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
+import { DetachedPluginView } from "./plugin-view-placement";
 import { sameWorkPanelGuestOwner, type WorkPanelGuestOwner } from "../shared/work-panel-guests";
 import { pluginViewContextGone, type PluginViewContext, type RemovedViewContext } from "./plugin-view-scope";
 import { join } from "node:path";
@@ -54,6 +55,9 @@ export type PluginViewOpenRequest = {
   pluginId: string;
   viewId: string;
   instance?: string;
+  /** Explicit editor opt-in; selected only when creating a new surface. */
+  layout?: "focus" | "wideSplit" | "split";
+  title?: string;
   context?: PluginViewContext;
   locale: string;
   theme: PluginPanelTheme;
@@ -93,6 +97,10 @@ type LiveView = {
   key: string;
   pluginId: string;
   viewId: string;
+  instance?: string;
+  layout?: PluginViewOpenRequest["layout"];
+  title?: string;
+  detached?: DetachedPluginView;
   context?: PluginViewContext;
   view: WorkPanelSurface;
   /** Absolute path to this view's HTML entry; its URL is rebuilt from it. */
@@ -121,6 +129,7 @@ export class PluginViewHost {
   private window: BrowserWindow | null = null;
   /** The one view currently attached to the window, if any. */
   private visibleKey: string | null = null;
+  private dockSelectionKey: string | null = null;
   private bounds: PluginViewBounds = { x: 0, y: 0, width: 0, height: 0 };
   private clock = 0;
   private onBlockedRequest?: PluginPanelBlockedRequest;
@@ -186,6 +195,67 @@ export class PluginViewHost {
     return null;
   }
 
+  /** Current file-entry identity for layout, placement and live capture. Hidden cache entries never qualify. */
+  visibleViewForSender(senderId: number | undefined, includeDetached = false) {
+    for (const entry of this.views.values()) {
+      const wc = entry.view.webContents;
+      const detached = includeDetached && entry.detached?.viewport();
+      const docked = entry.key === this.visibleKey && this.window && !this.window.isDestroyed() &&
+        this.window.isVisible() && !this.window.isMinimized() && entry.view.visible;
+      if ((!detached && !docked) || !entry.loaded || !wc || wc.isDestroyed() || wc.id !== senderId ||
+          wc.isLoadingMainFrame() || wc.getURL().split(/[?#]/, 1)[0] !== viewEntryUrl(entry.htmlPath, null)) continue;
+      return { pluginId: entry.pluginId, viewId: entry.viewId, instance: entry.instance,
+        context: entry.context, owner: entry.view.owner, htmlPath: entry.htmlPath, runtimeId: entry.runtimeId,
+        layout: entry.layout, placement: entry.detached ? "detached" as const : "docked" as const };
+    }
+    return null;
+  }
+
+  captureSurfaceForSender(senderId: number): { width: number; height: number } | null {
+    if (!this.visibleViewForSender(senderId, true)) return null;
+    const entry = [...this.views.values()].find(item => item.view.webContents?.id === senderId);
+    if (!entry) return null;
+    if (entry.detached) return entry.detached.viewport();
+    const { width, height } = entry.view.bounds;
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
+  setPlacement(pluginId: string, senderId: number, placement: "docked" | "detached"): void {
+    const identity = this.visibleViewForSender(senderId, true);
+    const entry = [...this.views.values()].find(item => item.view.webContents?.id === senderId);
+    if (!entry || identity?.pluginId !== pluginId || entry.layout !== "focus" || !entry.view.native) {
+      throw new Error("PERMISSION_DENIED: placement needs a live opt-in editor view");
+    }
+    if ((placement === "detached") === !!entry.detached) return;
+    if (placement === "docked") { this.dock(entry); return; }
+    if ([...this.views.values()].some(item => item.pluginId === pluginId && item.detached)) {
+      throw new Error("PERMISSION_DENIED: this plugin already has a detached view");
+    }
+    const wasDocked = this.visibleKey === entry.key;
+    if (wasDocked) this.detachVisible();
+    try {
+      entry.detached = new DetachedPluginView(entry.view, entry.title ?? entry.viewId, () => this.dock(entry));
+    } catch (error) {
+      if (wasDocked) this.dock(entry);
+      throw error;
+    }
+    entry.view.webContents?.send("pi-plugin-panel-event:view:placement", { placement: "detached" });
+  }
+
+  private dock(entry: LiveView): void {
+    entry.detached?.release();
+    entry.detached = undefined;
+    if (this.views.get(entry.key) !== entry || entry.view.destroyed) return;
+    // Never steal the dock from a newer tab, hidden panel or overlay.
+    if (this.dockSelectionKey === entry.key && !this.visibleKey && this.window && !this.window.isDestroyed()) {
+      entry.view.setBounds(this.bounds);
+      entry.view.setVisible(true);
+      this.visibleKey = entry.key;
+      this.emitSurface();
+    }
+    entry.view.webContents?.send("pi-plugin-panel-event:view:placement", { placement: "docked" });
+  }
+
   /** Never route a selected-session response to a panel, another instance or an unrelated cached page. */
   matchesSessionSender(senderId: number | undefined, pluginId: string, runtimeId: string, sessionId: string, project?: string | null): boolean {
     for (const entry of this.views.values()) {
@@ -238,6 +308,9 @@ export class PluginViewHost {
       key,
       pluginId: request.pluginId,
       viewId: request.viewId,
+      instance: request.instance,
+      layout: request.layout,
+      title: request.title,
       context: request.context,
       selection: request.selection,
       view,
@@ -249,6 +322,7 @@ export class PluginViewHost {
     };
     this.views.set(key, entry);
     void view.ready.then((wc) => {
+      wc.once("destroyed", () => { if (this.views.get(key) === entry) this.destroy(key); });
       wc.once("did-finish-load", () => {
         entry.loaded = true;
         this.deliverSelection(entry);
@@ -334,11 +408,17 @@ export class PluginViewHost {
     if (!visible) {
       // A project page can have been rebound to another chat without reopening.
       if (instance && owner && !sameWorkPanelGuestOwner(owner, this.views.get(key)?.view.owner)) return;
+      if (this.dockSelectionKey === key) this.dockSelectionKey = null;
       if (this.visibleKey === key) this.detachVisible();
       return;
     }
     const entry = this.views.get(key);
     if (!entry) return;
+    this.dockSelectionKey = key;
+    if (entry.detached) {
+      if (this.visibleKey) this.detachVisible();
+      return;
+    }
     entry.view.owner = owner;
     if (this.visibleKey && this.visibleKey !== key) this.detachVisible();
     entry.usedAt = ++this.clock;
@@ -362,8 +442,10 @@ export class PluginViewHost {
       if (entry.selection && pluginViewContextGone({ scope: "session", sessionId: entry.selection.sessionId,
         projectPath: entry.selection.projectPath }, gone)) entry.selection = undefined;
       if (pluginViewContextGone(entry.context, gone)) this.destroy(key);
-      else if ("sessionId" in gone && entry.context?.scope === "project" &&
-        entry.view.owner?.sessionId === gone.sessionId && this.visibleKey === key) this.detachVisible();
+      else if ("sessionId" in gone && entry.view.owner?.sessionId === gone.sessionId) {
+        if (entry.detached) this.destroy(key);
+        else if (entry.context?.scope === "project" && this.visibleKey === key) this.detachVisible();
+      }
     }
   }
 
@@ -382,6 +464,9 @@ export class PluginViewHost {
     const entry = this.views.get(key);
     if (!entry) return;
     if (this.visibleKey === key) this.detachVisible();
+    if (this.dockSelectionKey === key) this.dockSelectionKey = null;
+    entry.detached?.release();
+    entry.detached = undefined;
     entry.selection = undefined;
     this.views.delete(key);
     entry.view.destroy();
@@ -414,7 +499,7 @@ export class PluginViewHost {
   private evictBeyondLimit(): void {
     while (this.views.size > MAX_LIVE_VIEWS) {
       const candidates = [...this.views.values()]
-        .filter((entry) => entry.key !== this.visibleKey)
+        .filter((entry) => entry.key !== this.visibleKey && !entry.detached)
         .sort((a, b) => a.usedAt - b.usedAt);
       const oldest = candidates[0];
       if (!oldest) return;
@@ -445,7 +530,7 @@ export class PluginViewHost {
           `--pi-plugin-panel-theme=${request.theme}`,
           PLUGIN_PANEL_EMBEDDED_ARGUMENT,
         ],
-    }, "plugin");
+    }, "plugin", request.layout === "focus" ? "native" : undefined);
     void view.ready.then((wc) => {
     // A docked view gets exactly one web contents. `window.open` would mint a
     // chromeless window outside the egress policy applied above.

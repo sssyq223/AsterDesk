@@ -6,6 +6,17 @@ import {
 
 describe("classifyAgentError", () => {
   it.each([
+    "Error reading response: malformed server-sent event JSON.",
+    "OpenAI Responses stream ended before a terminal response event",
+    "OpenAI Responses stream ended without a stop reason",
+    "Codex stream ended without a stop reason",
+    "OpenAI Responses stream completed with an unfinished tool call: Edit (call_1)",
+  ])("recognizes incomplete provider output without overriding HTTP rejection: %s", message => {
+    expect(classifyAgentError(message, 200)).toMatchObject({ code: "STREAM_FAILED", retriable: true });
+    expect(classifyAgentError(message, 400)).toMatchObject({ code: "PROVIDER_REQUEST_INVALID", retriable: false });
+  });
+
+  it.each([
     "429: Token limit exceeded: allowed 10000 tokens per minute, please retry after 10 seconds",
     "429: too many tokens per minute",
     "Token limit exceeded per minute; retry after 10 seconds",
