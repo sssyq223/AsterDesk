@@ -43,12 +43,14 @@
   deleting the first delivery/source/session. Verify the next calendar date and
   sixty-minute boundary with controlled Rust clocks; failed append rolls back
   both delivery and reservation. Migration preserves v47 deliveries and data.
-- **Automation**: Extended `scripts/e2e-natural-follow-ups.mjs` covers real
-  process/RPC continuity, persistence and same-day budget. Rust natural-follow-up
-  tests cover controlled future date, expiry, atomicity, migration and clock
-  edges. Main contract and real-panel browser tests cover metadata, controls,
-  CAS recovery and stale lifecycle. No production clock override, live Desktop,
-  provider or channel is used. Report actual execution, not presumed acceptance.
+- **Retirement automation**: `scripts/e2e-natural-follow-ups.mjs` now checks
+  disabled snapshots, rejected enable/action paths, inert processing and v49
+  migration with history retained. Rust tests cover retirement, historical
+  budget reads and owner provenance. `assistant-natural-follow-ups.test.mjs`
+  exercises native IPC through the real controller, disable CAS, validated
+  metadata and stale lifecycle rejection. The retired panel and its permissive
+  browser fixture are removed; current UI coverage is in
+  `assistant-wake-panel-browser.test.mjs`. Report actual execution separately.
 - **Manual**: [Concrete dated-plan steps](../../project/features/assistant-natural-follow-ups.md).
 - **Spec**: [Schema v48](../03-runtime/04-data-storage.md#dated-natural-follow-up-continuity-and-persistent-budget-schema-v48).
 
@@ -80,9 +82,10 @@
 - **Acceptance**: Native consent and session identity boundary; source evidence;
   persistent one-time state; explicit owner controls; restart and async safety.
 - **Milestone**: Minimal natural follow-up vertical slice.
-- **Automated coverage**: `scripts/e2e-natural-follow-ups.mjs`, Rust natural
-  follow-up RPC/state tests, `assistant-natural-follow-ups.test.mjs` and
-  `assistant-natural-follow-ups-browser.test.mjs` under `apps/desktop/test`.
+- **Retained automated coverage**: `scripts/e2e-natural-follow-ups.mjs`, Rust
+  retirement/provenance tests and `assistant-natural-follow-ups.test.mjs` under
+  `apps/desktop/test` verify the retired compatibility boundary, not the former
+  parser or sender. Current settings use `assistant-wake-panel-browser.test.mjs`.
 - **Status**: Implementation and isolated checks are reported with their actual
   results; installed-app/real-model acceptance remains a separate owner test.
 

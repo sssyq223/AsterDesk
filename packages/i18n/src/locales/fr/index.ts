@@ -5,10 +5,7 @@ export const fr = {
   assistantRestart: { ...en.assistantRestart },
   assistantPreferences: { ...en.assistantPreferences },
   assistantWake: { ...en.assistantWake },
-  assistantNaturalFollowUps: {
-    ...en.assistantNaturalFollowUps,
-    title: "Suivis naturels",
-  },
+  assistantNaturalFollowUps: { ...en.assistantNaturalFollowUps },
   reminderEditor: {
     title: "Rappels",
     active: "Rappels ({{number}} en attente)",

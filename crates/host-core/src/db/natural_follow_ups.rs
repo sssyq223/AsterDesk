@@ -100,64 +100,10 @@ pub(super) fn migrate(conn: &Connection, path: &Path) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Item {
-    pub id: String,
-    pub source_seq: i64,
-    pub quote: String,
-    pub summary: String,
-    pub status: String,
-    pub revision: i64,
-    pub created_at: i64,
-    pub due_at: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub asked_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_date: Option<String>,
-    pub window_ends_at: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_zone: Option<String>,
-}
-pub(crate) fn items(conn: &Connection, session: &str, epoch: i64) -> Result<Vec<Item>> {
-    let mut stmt=conn.prepare("SELECT n.id,n.source_seq,n.quote,n.summary,n.status,n.revision,n.created_at,n.due_at,n.asked_at,n.target_date,n.expires_at,n.time_zone
-      FROM assistant_natural_follow_ups n JOIN owner_inputs o ON o.seq=n.source_seq AND o.session_id=n.session_id
-      WHERE n.session_id=?1 AND n.authorization_revision=?2 AND n.source_seq>(SELECT enabled_after_seq FROM assistant_follow_up_authorizations WHERE session_id=?1) ORDER BY n.source_seq DESC,n.id LIMIT 30")?;
-    let rows = stmt
-        .query_map(params![session, epoch], |r| {
-            Ok(Item {
-                id: r.get(0)?,
-                source_seq: r.get(1)?,
-                quote: r.get(2)?,
-                summary: r.get(3)?,
-                status: r.get(4)?,
-                revision: r.get(5)?,
-                created_at: r.get(6)?,
-                due_at: r.get(7)?,
-                asked_at: r.get(8)?,
-                target_date: r.get(9)?,
-                window_ends_at: r.get(10)?,
-                time_zone: r.get(11)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    Ok(rows)
-}
 #[cfg(test)]
 #[path = "natural_follow_ups_tests.rs"]
 mod tests;
 
-pub(crate) type Evidence = (i64, String, i64, Option<String>);
-
-/// Evidence is bounded per item, and includes both the original and every affecting correction.
-pub(crate) fn evidence(conn: &Connection, item: &Item) -> Result<Vec<Evidence>> {
-    let mut rows:Vec<_>=conn.prepare("SELECT source_seq,quote,created_at,time_zone FROM assistant_natural_follow_up_evidence WHERE item_id=?1 ORDER BY source_seq")?
-        .query_map([&item.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
-    if rows.is_empty() {
-        rows.push((item.source_seq, item.quote.clone(), item.created_at, None));
-    }
-    Ok(rows)
-}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RateLimit {
@@ -183,18 +129,6 @@ pub(crate) fn rate_limit(conn: &Connection, now: i64) -> Result<RateLimit> {
         delivered_today: today,
         next_allowed_at: gap.into_iter().chain(daily).max(),
     })
-}
-/// Called under the delivery's Immediate writer transaction. A rollback releases this reservation.
-pub(crate) fn reserve_budget(conn: &Connection, now: i64) -> Result<()> {
-    let rate = rate_limit(conn, now)?;
-    anyhow::ensure!(
-        rate.delivered_today == 0 && rate.next_allowed_at.is_none_or(|t| t <= now),
-        "Natural follow-up rate budget unavailable"
-    );
-    let zone =
-        schedule::local_zone().ok_or_else(|| anyhow::anyhow!("Host time zone unavailable"))?;
-    conn.execute("INSERT INTO assistant_natural_follow_up_budget(delivered_at,local_date,time_zone) VALUES(?1,?2,?3)",params![now,schedule::local_date(now),zone])?;
-    Ok(())
 }
 
 /// Idempotent retirement of processing state only. History, evidence and budget stay intact.

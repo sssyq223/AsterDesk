@@ -17,7 +17,7 @@
 - **入口与步骤**：在原生个人助手自然回访面板开启后提交明确的明日计划，等待空闲检查点；检查目标日期、18:00–21:00 时间窗和时区。普通聊天不移除该项；重启后发送“改到后天。”，更新日期但保留原始引用，再检查明确完成、取消及不受支持、第三人称、歧义表达。停用期间或不可信输入不生成候选。
 - **投递**：仅目标时间窗内、无未处理输入或活动轮次且不与普通提醒冲突时追加一次通用问题。不补发过期项目，不在重启后重新解释“明天”；撤权、历史编辑和时区变化阻止投递，原无日期项目的当日过期规则不变。
 - **预算**：显示每日用量和下次允许状态；重启、停用再开启、删除首次投递及其来源或会话均不重置预算。受控 Rust 时钟覆盖次日、六十分钟边界、追加失败时投递与预算预留共同回滚，以及保留 v47 数据的迁移。
-- **自动化**：`scripts/e2e-natural-follow-ups.mjs` 覆盖真实进程/RPC 连续性、持久化及当日预算；Rust 测试覆盖日期、过期、原子性、迁移与时钟边界；Main 契约和真实面板浏览器测试覆盖元数据、控制、CAS 恢复与过期生命周期。不使用生产时钟覆盖、用户 Desktop、Provider 或外部渠道；按实际执行结果报告。
+- **退役自动化**：`scripts/e2e-natural-follow-ups.mjs` 现验证关闭快照、拒绝启用与动作、处理入口不再执行，以及 v49 迁移保留历史。Rust 测试覆盖退役、历史预算读取与所有者来源；`assistant-natural-follow-ups.test.mjs` 经真实 controller 与原生 IPC 验证关闭 CAS、元数据及过期生命周期拒绝。旧面板和允许旧动作的浏览器夹具已移除；当前界面由 `assistant-wake-panel-browser.test.mjs` 覆盖。按实际执行结果报告。
 - **参考**：[历史手工步骤与限制](/project/features/assistant-natural-follow-ups)、[schema v48](/spec/03-runtime/04-data-storage#dated-natural-follow-up-continuity-and-persistent-budget-schema-v48)。
 
 ## E2E-ASSISTANT-natural-follow-up：开启、检查与只问一次（已退役历史场景）
@@ -26,7 +26,7 @@
 
 - **前提与步骤**：使用专用工作树、明确新构建的 `ASTERDESK_HOST_BIN`、隔离临时 Host 数据、合成可信所有者输入和受控接收时间；不连接 Desktop、付费 Provider、系统通知或外部渠道。先检查默认关闭，再从原生助手开启；追加支持的直接输入，经过空闲期后查看等待项，检查完成、取消、到期追加一次静态问题及不答复重启。
 - **预期**：仅开启后的可信新输入合格；显示来源、到期时间和终态；原助手对话最多追加一个问题且不启动模型轮次。完成、取消、撤权、来源变化、重启和删除均不重新投递；不答复不产生后续问题。覆盖新输入、不可信来源、无候选文本、活动轮次、静默时段、待投递提醒及过期 UI 响应；解析排除与过期版本安全拒绝。新建、v46 与旧库升级均保留数据及备份，不回溯扫描。
-- **覆盖**：`scripts/e2e-natural-follow-ups.mjs`、Rust 自然回访 RPC/状态测试，以及 `apps/desktop/test` 中的 `assistant-natural-follow-ups.test.mjs` 和 `assistant-natural-follow-ups-browser.test.mjs`。原生同意、会话边界、来源证据、持久一次性状态、所有者控制、重启与异步安全均需验收；安装应用和真实模型验收另行报告。
+- **保留覆盖**：`scripts/e2e-natural-follow-ups.mjs`、Rust 退役/来源测试，以及 `apps/desktop/test/assistant-natural-follow-ups.test.mjs` 验证退役兼容边界，而非旧解析器或发送器。当前设置由 `assistant-wake-panel-browser.test.mjs` 覆盖；安装应用和真实模型验收另行报告。
 
 ## 自然回访结果的原子提交（已退役历史场景）
 

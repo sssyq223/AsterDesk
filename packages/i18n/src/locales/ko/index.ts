@@ -5,10 +5,7 @@ export const ko = {
   assistantRestart: { ...en.assistantRestart },
   assistantPreferences: { ...en.assistantPreferences },
   assistantWake: { ...en.assistantWake },
-  assistantNaturalFollowUps: {
-    ...en.assistantNaturalFollowUps,
-    title: "자연스러운 후속 질문",
-  },
+  assistantNaturalFollowUps: { ...en.assistantNaturalFollowUps },
   reminderEditor: {
     title: "알림",
     active: "알림 (대기 중 {{number}}개)",

@@ -897,10 +897,6 @@ const assistantController = createAssistantController({
   },
   isSessionBusy,
   getReminderTurn: (sessionId, callId) => assistantReminderTurn(activeTurns.get(sessionId), activeToolCalls.get(activeToolCallKey(sessionId, callId))),
-  naturalFollowUpDelivered: (sessionId, message) => {
-    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, recovered: true });
-    state.agentHostBridge?.publishHostChange("assistant");
-  },
   reminderDelivered: (sessionId, message, recovered) => {
     sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, ...(recovered && { recovered }) });
     state.agentHostBridge?.publishHostChange("assistant");

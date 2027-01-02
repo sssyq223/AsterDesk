@@ -39,7 +39,15 @@ fn natural_follow_up_schema48_fresh_v46_upgrade_backup_and_reopen() {
             .unwrap()
             .enabled
     );
-    assert!(items(db.conn(), "keep", 1).unwrap().is_empty());
+    let items: i64 = db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM assistant_natural_follow_ups",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(items, 0);
     assert!(db
         .conn()
         .prepare("PRAGMA foreign_key_check")
@@ -102,7 +110,7 @@ fn natural_follow_up_schema48_team_previews_keep_stamp_and_default_off() {
 }
 
 #[test]
-fn natural_follow_up_budget_rollback_daily_gap_and_new_day() {
+fn natural_follow_up_historical_budget_rollback_daily_gap_and_new_day() {
     use chrono::{Local, TimeZone};
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(&dir.path().join("db.sqlite")).unwrap();
@@ -113,32 +121,52 @@ fn natural_follow_up_budget_rollback_daily_gap_and_new_day() {
             .unwrap()
             .timestamp_millis()
     };
+    // Seed historical deliveries directly: the retired sender no longer reserves budget.
+    let insert = |conn: &Connection, time| {
+        conn.execute(
+            "INSERT INTO assistant_natural_follow_up_budget(delivered_at,local_date,time_zone) VALUES(?1,?2,?3)",
+            params![time, schedule::local_date(time).unwrap(), schedule::local_zone().unwrap()],
+        )
+        .unwrap();
+    };
     let first = at(30, 23, 40);
     let midnight = at(31, 0, 0);
+    let rate = rate_limit(db.conn(), first).unwrap();
+    assert_eq!(
+        (rate.daily_limit, rate.min_gap_minutes, rate.delivered_today),
+        (1, 60, 0)
+    );
+    assert_eq!(rate.next_allowed_at, None);
     {
         let tx = db.conn().unchecked_transaction().unwrap();
-        reserve_budget(&tx, first).unwrap();
+        insert(&tx, first);
     }
-    assert_eq!(rate_limit(db.conn(), first).unwrap().delivered_today, 0);
+    let rate = rate_limit(db.conn(), first).unwrap();
+    assert_eq!(rate.delivered_today, 0);
+    assert_eq!(rate.next_allowed_at, None);
     {
         let tx = db.conn().unchecked_transaction().unwrap();
-        reserve_budget(&tx, first).unwrap();
+        insert(&tx, first);
         tx.commit().unwrap();
     }
-    assert_eq!(
-        rate_limit(db.conn(), first + 3_600_000)
-            .unwrap()
-            .delivered_today,
-        0
-    );
-    assert_eq!(
-        rate_limit(db.conn(), midnight).unwrap().next_allowed_at,
-        Some(first + 3_600_000)
-    );
-    assert!(reserve_budget(db.conn(), midnight).is_err());
-    reserve_budget(db.conn(), first + 3_600_000).unwrap();
+    let rate = rate_limit(db.conn(), first).unwrap();
+    assert_eq!(rate.delivered_today, 1);
+    assert_eq!(rate.next_allowed_at, Some(first + 3_600_000));
+    let rate = rate_limit(db.conn(), midnight).unwrap();
+    assert_eq!(rate.delivered_today, 0);
+    assert_eq!(rate.next_allowed_at, Some(first + 3_600_000));
+    let rate = rate_limit(db.conn(), first + 3_600_000).unwrap();
+    assert_eq!(rate.delivered_today, 0);
+    assert_eq!(rate.next_allowed_at, None);
+    insert(db.conn(), first + 3_600_000);
     let rate = rate_limit(db.conn(), at(31, 18, 0)).unwrap();
     assert_eq!(rate.delivered_today, 1);
+    assert_eq!(
+        rate.next_allowed_at,
+        schedule::next_day_start(at(31, 18, 0))
+    );
     assert!(rate.next_allowed_at.unwrap() > at(31, 21, 0));
-    assert!(reserve_budget(db.conn(), at(31, 18, 0)).is_err());
+    let next = rate_limit(db.conn(), schedule::next_day_start(at(31, 18, 0)).unwrap()).unwrap();
+    assert_eq!(next.delivered_today, 0);
+    assert_eq!(next.next_allowed_at, None);
 }

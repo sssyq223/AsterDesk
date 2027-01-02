@@ -1,17 +1,10 @@
-import type { AssistantNaturalFollowUpInput, AssistantNaturalFollowUpSnapshot, AssistantReminder, UiMessage } from "@asterdesk/shared";
+import type { AssistantNaturalFollowUpInput, AssistantNaturalFollowUpSnapshot } from "@asterdesk/shared";
 
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 type Ports = {
   sessionId(): string | undefined;
   host(): Host | null | undefined;
   running(): boolean;
-  canTick?(): boolean;
-  now(): number;
-  getLocale?(): string;
-  isBusy(sessionId: string): boolean;
-  reminders(): Promise<AssistantReminder[]>;
-  delivered(sessionId: string, message: UiMessage): void;
-  log(error: unknown): void;
 };
 const revision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -84,8 +77,6 @@ export function createAssistantNaturalFollowUps(p: Ports) {
   }
   return {
     request,
-    async tick(): Promise<void> {},
     invalidate() { generation++; },
-    reminderDelivered() {},
   };
 }

@@ -5,10 +5,7 @@ export const tr = {
   assistantRestart: { ...en.assistantRestart },
   assistantPreferences: { ...en.assistantPreferences },
   assistantWake: { ...en.assistantWake },
-  assistantNaturalFollowUps: {
-    ...en.assistantNaturalFollowUps,
-    title: "Doğal takip soruları",
-  },
+  assistantNaturalFollowUps: { ...en.assistantNaturalFollowUps },
   reminderEditor: {
     title: "Hatırlatıcılar",
     active: "Hatırlatıcılar ({{number}} bekliyor)",

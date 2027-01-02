@@ -5,10 +5,7 @@ export const zhTW = {
   assistantRestart: { ...en.assistantRestart },
   assistantPreferences: { ...en.assistantPreferences },
   assistantWake: { ...en.assistantWake },
-  assistantNaturalFollowUps: {
-    ...en.assistantNaturalFollowUps,
-    title: "自然回訪",
-  },
+  assistantNaturalFollowUps: { ...en.assistantNaturalFollowUps },
   reminderEditor: {
     title: "提醒",
     active: "提醒（{{number}} 則待提醒）",

@@ -30,6 +30,14 @@ test("every shipped catalog matches English keys and interpolation variables", (
   }
 });
 
+test("current assistant controls retain their labels without retired rule-follow-up copy", () => {
+  for (const [id, catalog] of Object.entries(catalogs)) {
+    assert.deepEqual(Object.keys(catalog.assistantNaturalFollowUps).sort(), ["settings", "toolbar"], id);
+  }
+  assert.deepEqual(en.assistantNaturalFollowUps, { toolbar: "Personal assistant quick tools", settings: "Assistant settings" });
+  assert.deepEqual(zhCN.assistantNaturalFollowUps, { toolbar: "个人助手快捷工具栏", settings: "助手设置" });
+});
+
 test("canonical thinking levels are not translated catalog entries", () => {
   const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
   const effortKeys = [

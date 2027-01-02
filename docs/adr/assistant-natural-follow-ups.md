@@ -21,10 +21,12 @@ The native compatibility adapter accepts only snapshot reads and explicit
 `setEnabled:false` with the existing Host compare-and-swap revision. Enable,
 complete and cancel are rejected as retired. Snapshot reads retain their public
 shape and validated additive metadata; Host returns disabled state, no next
-check and no active items. The adapter's tick is inert even across busy states,
-day changes, disconnect/reconnect and restart: no polling, extraction, question,
-model call, notification or delivery occurs. A direct legacy Host tick returns
-an empty message list instead of resuming processing.
+check and no active items. The adapter has no timer, polling or delivery ports;
+the former panel, stylesheet and enable/complete/cancel browser fixture are
+removed. Real controller polling and native IPC regression tests retain the
+snapshot/disable, CAS, identity and async lifecycle protections across restart.
+A direct legacy Host tick returns an empty message list instead of resuming
+processing. Historical data and the compatibility RPC contracts remain intact.
 
 ## Context
 

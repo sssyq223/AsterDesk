@@ -33,7 +33,6 @@ export type AssistantControllerDependencies = WakeDependencies & {
   extractDaily?: DailyExtraction;
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage, recovered?: boolean) => void;
-  naturalFollowUpDelivered?: (sessionId: string, message: UiMessage) => void;
   /** Main-owned active AssistantReminder tool turn, never supplied by model args. */
   getReminderTurn?: (sessionId: string, toolCallId: string) => string | undefined;
   isSessionBusy?: (sessionId: string) => boolean;
@@ -312,11 +311,8 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     list: (id: string) => reminders.list(id), changed: panelChanged, now,
   });
   const naturalFollowUps = createAssistantNaturalFollowUps({
-    sessionId: () => state.primarySessionId, host: deps.host, now, getLocale: deps.getLocale,
-    running: () => !stopped && !restartDepth, canTick: deps.available,
-    isBusy: id => deps.isSessionBusy?.(id) ?? true,
-    reminders: () => reminders.list(state.primarySessionId ?? ""),
-    delivered: (id, message) => deps.naturalFollowUpDelivered?.(id, message), log: deps.log,
+    sessionId: () => state.primarySessionId, host: deps.host,
+    running: () => !stopped && !restartDepth,
   });
   const followUps = createReminderFollowUps(feedbackPorts, () => !stopped && !restartDepth,
     (id, message, recovered) => deps.reminderDelivered?.(id, message, recovered), deps.log);

@@ -15,6 +15,11 @@ test("assistant settings expose proactive chat instead of legacy rule follow-ups
   const source = readFileSync(join(root, "src/components/AssistantPersonaDialog.tsx"), "utf8");
   assert.match(source, /<AssistantWakePanel\b/);
   assert.doesNotMatch(source, /AssistantNaturalFollowUps/);
+  for (const path of [
+    "src/components/AssistantNaturalFollowUps.tsx",
+    "src/components/assistant-natural-follow-ups.css",
+    "test/fixtures/assistant-natural-follow-ups.fixture.jsx",
+  ]) assert.equal(existsSync(join(root, path)), false, `Retired UI must not return: ${path}`);
 });
 
 test("idle consent, timing validation, paid checks, host eligibility, session isolation, recovery and narrow keyboard path", {
